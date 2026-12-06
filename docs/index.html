@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ZeroLatch — Zero-Knowledge 2FA Authenticator &amp; Smart Autofill Chrome Extension (MV3)</title>
+  <meta name="description" content="Zero-knowledge, zero-backend 2FA TOTP, HOTP &amp; Steam Guard authenticator and smart autofill extension for Chrome, Brave, Edge &amp; Arc. Argon2id + AES-256-GCM, Passkey WebAuthn PRF, offline WASM QR scan, and SLSA reproducible builds." />
+  <link rel="canonical" href="https://perlyer.github.io/zerolatch/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://perlyer.github.io/zerolatch/" />
+  <meta property="og:title" content="ZeroLatch — Zero-Knowledge 2FA Authenticator &amp; Autofill Extension" />
+  <meta property="og:description" content="Offline-first Manifest V3 2FA vault with Argon2id + AES-256-GCM encryption, Passkey unlock, isolated ShadowRoot autofill, and Aegis/2FAS/Ente/Google Auth import." />
+  <meta property="og:image" content="https://perlyer.github.io/zerolatch/og-preview.png" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="640" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="ZeroLatch — Zero-Knowledge 2FA Authenticator &amp; Autofill Extension" />
+  <meta name="twitter:description" content="Zero-backend TOTP, HOTP &amp; Steam 2FA authenticator for Chrome, Brave, Edge &amp; Arc with Argon2id + AES-256-GCM and closed ShadowRoot autofill." />
+  <meta name="twitter:image" content="https://perlyer.github.io/zerolatch/og-preview.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ZeroLatch",
+    "operatingSystem": "Chrome, Brave, Edge, Arc (Manifest V3)",
+    "applicationCategory": "SecurityApplication",
+    "softwareVersion": "0.1.0",
+    "license": "https://opensource.org/licenses/MIT",
+    "url": "https://perlyer.github.io/zerolatch/",
+    "downloadUrl": "https://github.com/perlyer/zerolatch/releases/latest",
+    "codeRepository": "https://github.com/perlyer/zerolatch",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+  <style>
+    :root { --bg: #080d18; --card: #0f172a; --border: rgba(255,255,255,0.1); --text: #f8fafc; --muted: #94a3b8; --accent: #0ea5e9; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: radial-gradient(900px 420px at 50% -120px, rgba(14,165,233,0.18), transparent 70%), var(--bg); color: var(--text); line-height: 1.6; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 48px 20px 64px; }
+    .badge { display: inline-block; font-size: 13px; font-weight: 600; color: #bae6fd; background: rgba(14,165,233,0.12); border: 1px solid rgba(14,165,233,0.34); padding: 4px 12px; border-radius: 999px; }
+    h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.1; letter-spacing: -0.03em; margin: 16px 0 14px; }
+    .lead { font-size: 18px; color: #cbd5e1; max-width: 740px; margin: 0 0 26px; }
+    .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 34px; }
+    .btn { display: inline-flex; align-items: center; padding: 12px 20px; border-radius: 10px; font-weight: 600; text-decoration: none; font-size: 15px; }
+    .btn-primary { background: var(--accent); color: #031522; }
+    .btn-secondary { background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--border); }
+    .hero-img { width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(0,0,0,0.5); margin-bottom: 40px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 40px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
+    .card h2 { font-size: 17px; margin: 0 0 8px; }
+    .card p { font-size: 14px; color: var(--muted); margin: 0; }
+    h2.sec { font-size: 24px; margin: 36px 0 14px; letter-spacing: -0.02em; }
+    details { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; margin-bottom: 10px; }
+    summary { font-weight: 600; cursor: pointer; }
+    details p { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+    footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    footer a { color: #cbd5e1; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <span class="badge">Chrome · Brave · Edge · Arc · Manifest V3 · Zero Backend</span>
+    <h1>ZeroLatch</h1>
+    <p class="lead">Zero-knowledge, zero-backend 2FA authenticator (TOTP, HOTP &amp; Steam Guard) with isolated ShadowRoot autofill, Argon2id + AES-256-GCM vault encryption, and Passkey WebAuthn PRF unlock.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="https://github.com/perlyer/zerolatch/releases/latest">Download Release (v0.1.0)</a>
+      <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch">View on GitHub</a>
+      <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch/blob/main/README.ru.md">Русская версия</a>
+    </div>
+    <img class="hero-img" src="./og-preview.png" alt="ZeroLatch zero-knowledge 2FA Chrome extension preview" width="1280" height="640" />
+
+    <section class="grid" aria-label="Highlights">
+      <div class="card">
+        <h2>Argon2id + AES-256-GCM Vault</h2>
+        <p>Ciphertext lives only in TRUSTED_CONTEXTS, unlocked DEKs stay strictly in RAM (chrome.storage.session), and Passkey WebAuthn PRF unlock is supported.</p>
+      </div>
+      <div class="card">
+        <h2>Zero-Scare Isolated Autofill</h2>
+        <p>Zero install-time host_permissions. Closed ShadowRoot inline UI, e.isTrusted gate, strict eTLD+1 checks, and Next-Window Guard when &lt; 2s remain.</p>
+      </div>
+      <div class="card">
+        <h2>Offline Migration &amp; SLSA Builds</h2>
+        <p>Import from Google Authenticator QR batches, Aegis, 2FAS, Ente Auth, Proton, or Bitwarden. Reproducible ZIP verified with GitHub SLSA provenance.</p>
+      </div>
+    </section>
+
+    <h2 class="sec">Frequently Asked Questions</h2>
+    <details>
+      <summary>Which 2FA apps can I migrate from?</summary>
+      <p>ZeroLatch imports Google Authenticator migration QR batches (otpauth-migration://) as well as Aegis, 2FAS, Ente Auth, Proton, and Bitwarden JSON exports.</p>
+    </details>
+    <details>
+      <summary>Does it support 5-character Steam Guard codes and HOTP?</summary>
+      <p>Yes — standard 6–8 digit TOTP, counter-based HOTP, and 5-character Steam tokens are all supported.</p>
+    </details>
+    <details>
+      <summary>Where is the Chrome Web Store listing?</summary>
+      <p>ZeroLatch v0.1.0 (njddnfkmajjlbejdhfeoneegocpegppe) has been submitted and is currently under Chrome Web Store review. In the meantime, load the signed release ZIP via Developer mode.</p>
+    </details>
+
+    <footer>
+      <span>Built by <a href="https://github.com/perlyer">@perlyer</a> · MIT License</span>
+      <span><a href="https://github.com/perlyer/zerolatch/blob/main/THREAT_MODEL.md">Threat Model</a> · <a href="https://github.com/perlyer/zerolatch/blob/main/PRIVACY.md">Privacy</a></span>
+    </footer>
+  </main>
+</body>
+</html>

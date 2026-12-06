@@ -6,10 +6,12 @@
 
 <h1 align="center">ZeroLatch</h1>
 
-<p align="center">Zero-knowledge, zero-backend 2FA authenticator &amp; account-aware autofill for Chromium (Manifest V3).</p>
+<p align="center">Zero-knowledge, zero-backend 2FA authenticator &amp; smart autofill extension for Chrome, Brave, Edge &amp; Arc (Manifest V3).</p>
 
 <p align="center">
-  <a href="https://github.com/perlyer/zerolatch/releases"><strong>Releases</strong></a> ·
+  <a href="https://github.com/perlyer/zerolatch/releases/latest"><strong>Releases</strong></a> ·
+  <a href="https://perlyer.github.io/zerolatch/">Website</a> ·
+  <a href="#faq">FAQ</a> ·
   <a href="./PRIVACY.md">Privacy Policy</a> ·
   <a href="./THREAT_MODEL.md">Threat Model</a> ·
   <a href="./SECURITY.md">Security</a> ·
@@ -106,6 +108,17 @@ ZeroLatch ships without a central OAuth backend so synced encrypted vaults stay 
 5. Paste the Client ID (or upload the client JSON) in **Settings → Spaces & Sync** and click **Connect Drive**.
 
 </details>
+
+## FAQ
+
+- **Which 2FA apps can I migrate from?**  
+  ZeroLatch imports Google Authenticator migration QR batches (`otpauth-migration://`) as well as plain and encrypted JSON backups from Aegis (`scrypt`), 2FAS (`PBKDF2`), Ente Auth (`Argon2id + XChaCha20-Poly1305`), Proton Authenticator, and Bitwarden.
+- **Does it support 5-character Steam Guard codes and HOTP?**  
+  Yes — ZeroLatch supports standard 6–8 digit TOTP, counter-based HOTP, and 5-character Steam Guard tokens.
+- **When will the Chrome Web Store release be live?**  
+  ZeroLatch `v0.1.0` (`njddnfkmajjlbejdhfeoneegocpegppe`) is submitted and currently under Chrome Web Store review. Meanwhile, you can install the reproducible release build via **Load unpacked**.
+- **Why are there zero install-time `host_permissions`?**  
+  ZeroLatch uses `activeTab` and explicit per-site permissions so it cannot read or inject scripts into websites in the background.
 
 ## Build From Source & Verify Provenance
 

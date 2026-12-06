@@ -6,10 +6,12 @@
 
 <h1 align="center">ZeroLatch</h1>
 
-<p align="center">Zero-Knowledge и Zero-Backend 2FA-аутентификатор с умной автоподстановкой для Chromium (Manifest V3).</p>
+<p align="center">Zero-Knowledge и Zero-Backend 2FA-аутентификатор с умной автоподстановкой для Chrome, Brave, Edge и Arc (Manifest V3).</p>
 
 <p align="center">
-  <a href="https://github.com/perlyer/zerolatch/releases"><strong>Релизы</strong></a> ·
+  <a href="https://github.com/perlyer/zerolatch/releases/latest"><strong>Релизы</strong></a> ·
+  <a href="https://perlyer.github.io/zerolatch/">Сайт</a> ·
+  <a href="#частые-вопросы">FAQ</a> ·
   <a href="./PRIVACY.md">Privacy Policy</a> ·
   <a href="./THREAT_MODEL.md">Threat Model</a> ·
   <a href="./SECURITY.md">Security</a> ·
@@ -104,6 +106,17 @@ flowchart LR
 5. Вставьте Client ID (или JSON клиента) в **Настройки → Профили и синк** и нажмите **Connect Drive**.
 
 </details>
+
+## Частые вопросы
+
+- **Из каких 2FA-приложений можно перенести ключи?**  
+  ZeroLatch поддерживает пакетный импорт QR-кодов из Google Authenticator (`otpauth-migration://`), а также обычные и зашифрованные JSON-экспорты из Aegis (`scrypt`), 2FAS (`PBKDF2`), Ente Auth (`Argon2id + XChaCha20-Poly1305`), Proton и Bitwarden.
+- **Поддерживаются ли 5-символьные коды Steam Guard и HOTP?**  
+  Да — работают 6–8-значные TOTP, счётчиковые HOTP и 5-символьные токены Steam.
+- **Когда расширение появится в Chrome Web Store?**  
+  Версия `v0.1.0` (`njddnfkmajjlbejdhfeoneegocpegppe`) уже отправлена и проходит модерацию Chrome Web Store. Пока её можно поставить вручную через **Загрузить распакованное расширение**.
+- **Почему при установке не запрашиваются права на все сайты (`host_permissions`)?**  
+  Используются `activeTab` и точечные разрешения по клику, поэтому расширение никогда не читает веб-страницы в фоне.
 
 ## Сборка из исходников и проверка SLSA
 
