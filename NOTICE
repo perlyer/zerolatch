@@ -1,0 +1,17 @@
+NOTICE
+
+ZeroLatch includes open-source components and data under permissive licenses:
+
+1. 2fa.directory Domain Mapping Index
+   - The compact offline issuer-to-domain index in `src/core/autofill/domainDirectory.ts`
+     is derived from domain metadata published by the 2fa.directory project
+     (https://2fa.directory), licensed under the MIT License.
+   - Zero proprietary brand logos, remote favicons, or trademarked icon assets
+     from third-party services are included or fetched by ZeroLatch.
+
+2. Third-Party Libraries
+   - @noble/hashes & @noble/ciphers — MIT License (Paul Miller)
+   - barcode-detector & zxing-wasm — MIT / Apache-2.0 License
+   - tldts — MIT License
+   - uqr — MIT License
+   - React, Radix UI, Lucide Icons, Tailwind CSS, WXT — MIT License

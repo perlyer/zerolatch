@@ -1,0 +1,9 @@
+node_modules/
+.wxt/
+.output/
+dist-release/
+playwright-report/
+test-results/
+.DS_Store
+*.log
+public/wasm/

@@ -1,0 +1,3 @@
+minimumReleaseAgeExclude:
+  - tldts-core@7.6.6
+  - tldts@7.6.6

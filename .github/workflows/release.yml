@@ -1,0 +1,44 @@
+name: Reproducible Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  id-token: write
+  attestations: write
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.6.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Export deterministic SOURCE_DATE_EPOCH
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - run: pnpm build
+      - run: node scripts/verify-invariants.mjs
+      - run: pnpm zip:reproducible
+      - name: Attest Build Provenance (SLSA)
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist-release/zerolatch-chrome-mv3.zip
+            dist-release/SHA256SUMS
+      - name: Upload Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist-release/zerolatch-chrome-mv3.zip
+            dist-release/SHA256SUMS
