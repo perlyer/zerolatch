@@ -194,7 +194,7 @@ function DesignPreviewShell() {
                         issuer: 'GitHub',
                         accountName: 'alex@company.dev',
                         spaceId: 'sp-work',
-                        spaceLabel: 'Рабочий',
+                        spaceLabel: 'Work',
                         spaceColor: '#3B82F6',
                         isExactSessionMatch: true,
                         kind: 'totp',
@@ -204,9 +204,9 @@ function DesignPreviewShell() {
                       {
                         id: 'e-github-personal',
                         issuer: 'GitHub',
-                        accountName: 'perlyer.home@gmail.com',
+                        accountName: 'alex.personal@gmail.com',
                         spaceId: 'sp-personal',
-                        spaceLabel: 'Личный',
+                        spaceLabel: 'Personal',
                         spaceColor: '#10B981',
                         isExactSessionMatch: false,
                         kind: 'totp',
@@ -244,8 +244,8 @@ function DesignPreviewShell() {
                     isDuplicate={false}
                     language={language}
                     spaces={[
-                      { id: 'sp-work', label: 'Рабочий', colorTag: '#3B82F6' },
-                      { id: 'sp-personal', label: 'Личный', colorTag: '#10B981' },
+                      { id: 'sp-work', label: 'Work', colorTag: '#3B82F6' },
+                      { id: 'sp-personal', label: 'Personal', colorTag: '#10B981' },
                     ]}
                     vaultLocked={false}
                     onSaveAndVerify={async () => {

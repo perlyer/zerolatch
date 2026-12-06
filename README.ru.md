@@ -1,56 +1,111 @@
-# ZeroLatch
+<p align="center">
+  <a href="https://github.com/perlyer/zerolatch">
+    <img src="./public/icon/128.png" width="76" height="76" alt="Логотип ZeroLatch" />
+  </a>
+</p>
 
-[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
-[![SLSA Provenance](https://img.shields.io/badge/Build-Reproducible%20%2B%20SLSA%20v4-0ea5e9)](.github/workflows/release.yml)
+<h1 align="center">ZeroLatch</h1>
 
-[English](README.md) · [Privacy Policy](PRIVACY.md) · [Threat Model](THREAT_MODEL.md)
+<p align="center">Zero-Knowledge и Zero-Backend 2FA-аутентификатор с умной автоподстановкой для Chromium (Manifest V3).</p>
 
-**ZeroLatch** — open-source (MIT), Zero-Knowledge и Zero-Backend 2FA-аутентификатор для браузеров на базе Chromium (Manifest V3, построен на WXT + React 19 + TypeScript).
+<p align="center">
+  <a href="https://github.com/perlyer/zerolatch/releases"><strong>Релизы</strong></a> ·
+  <a href="./PRIVACY.md">Privacy Policy</a> ·
+  <a href="./THREAT_MODEL.md">Threat Model</a> ·
+  <a href="./SECURITY.md">Security</a> ·
+  <a href="./README.md">English</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/perlyer/zerolatch/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/perlyer/zerolatch/ci.yml?branch=main&style=flat-square&label=CI&color=2ea44f"></a>
+  <a href="https://github.com/perlyer/zerolatch/releases"><img alt="Release" src="https://img.shields.io/github/v/release/perlyer/zerolatch?style=flat-square&label=Release&color=3b82f6"></a>
+  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/github/license/perlyer/zerolatch?style=flat-square&label=License&color=64748b"></a>
+  <img alt="Manifest V3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-0ea5e9?style=flat-square">
+  <a href="https://github.com/perlyer/zerolatch/actions/workflows/release.yml"><img alt="SLSA Provenance" src="https://img.shields.io/badge/Build-Reproducible%20%2B%20SLSA-10b981?style=flat-square"></a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/hero-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./.github/readme/hero-light.png" />
+    <img src="./.github/readme/hero-dark.png" width="100%" alt="Popup-сейф ZeroLatch, виджет автозаполнения и захват QR-кода в закрытом ShadowRoot" />
+  </picture>
+</p>
+
+**ZeroLatch** хранит все ваши TOTP-, HOTP- и 5-символьные Steam-секреты в локально зашифрованном сейфе (**Argon2id + AES-256-GCM**). У расширения нет своего бэкенда, регистрации, телеметрии и постоянных прав доступа к сайтам при установке.
+
+---
+
+## Профиль безопасности
+
+| Слой | Реализация | Гарантия |
+|---|---|---|
+| **Шифрование сейфа** | Argon2id (`@noble/hashes`) + 256-бит DEK (`AES-256-GCM`) | Уникальный nonce при каждом сохранении; данные только в `TRUSTED_CONTEXTS` |
+| **Сессия и разблокировка** | Мастер-пароль или Passkey (`WebAuthn PRF` + `HKDF-SHA256`) | Расшифрованный DEK хранится только в ОЗУ (`chrome.storage.session`) |
+| **Права при установке** | `storage`, `alarms`, `idle`, `activeTab`, `scripting` | Без `<all_urls>` и без `host_permissions` при установке |
+| **Изоляция от сайтов** | Закрытый `ShadowRoot`, проверка `e.isTrusted`, `frameId === 0` | Скрипты сайта не могут вызвать вставку кода или прочитать Shadow DOM |
+| **Сборка и QR** | Локальный `zxing_reader.wasm` (`use_dynamic_url: true`), 0 CDN | Воспроизводимый ZIP + GitHub Attestations SLSA provenance |
 
 ## Ключевые возможности
 
-1. **Мультисервисный импорт и синхронизация Mac ↔ ПК**
-   - Пакетный офлайн-импорт из **Google Authenticator** (`otpauth-migration://`) со склейкой серий QR-кодов по `batch_id` и умной дедупликацией.
-   - Прямой клиентский импорт **Aegis** (обычный и шифрованный `scrypt + AES-256-GCM`), **2FAS** (`.2fas` обычный и шифрованный `PBKDF2 + AES-256-GCM`), **Ente Auth** (обычный и шифрованный `Argon2id + XChaCha20-Poly1305`), **Proton Authenticator**, **Bitwarden** и списков `otpauth://`.
-   - Мультиаккаунтная E2EE-синхронизация между устройствами через скрытую папку `appDataFolder` на личных Google Дисках пользователя с детерминированным поэлементным слиянием (`updatedAt` + `deletedAt` tombstones).
-2. **Захват новых 2FA-ключей со страницы («Save & Verify in 1 Click»)**
-   - Распознавание QR-кодов настройки 2FA прямо на странице (`a[href^="otpauth://"]`, `<canvas>`, `<svg>`, `<img>`, обход CORS через `captureVisibleTab` + `OffscreenCanvas` строго в ОЗУ, а также текстовый фоллбэк Base32).
-   - Автоматическое заполнение `Issuer`, `Account` и `eTLD+1` домена, сохранение в нужный профиль (`AccountSpace`) и мгновенная вставка первого проверочного кода.
-   - Локальный SVG QR-код (`uqr`) в попапе с размытием по умолчанию и автоскрытием через 30 секунд для быстрого переноса ключа в телефон.
-3. **Умная автоподстановка под конкретный аккаунт**
-   - Корреляция логина первого шага через эфемерный `HMAC-SHA256` в `chrome.storage.session` и анализ контекста формы входа.
-   - Детектор 2FA-полей (`autocomplete="one-time-code"`, сегментированные сетки из 4–8 ячеек, открытые `ShadowRoot`, защита от ложных срабатываний на `postcode`/`coupon`/`recovery`).
-   - Программное заполнение React 18/19, `input-otp` и многоячеечных форм + **Smart Next-Window Guard** при остатке `< 2с`.
+- **Безопасная автоподстановка и Smart Next-Window Guard** — Находит одиночные поля и 4–8-ячеечные сетки OTP (React 18/19, `input-otp`, открытый `ShadowRoot`), отсеивая CVV, почтовые индексы и резервные ссылки. Ждёт следующее окно TOTP при остатке `< 2с` и строго проверяет `eTLD+1` через `tldts`.
+- **Корреляция активного логина** — Запоминает хэш логина первого шага через эфемерный `HMAC-SHA256` в `chrome.storage.session`, чтобы при нескольких аккаунтах на одном домене подсветить нужный.
+- **Захват QR в 1 клик и перенос ключей** — Декодирует `otpauth://` и `otpauth-migration://` локально в WebAssembly, сохраняет в выбранный профиль и генерирует размытый SVG QR в попапе с автоскрытием через 30 секунд.
+- **Мультиформатный импорт и бэкапы `.enc.json`** — Пакетный импорт серий QR-кодов (`batch_id`), шифрованных и обычных экспортов (Aegis `scrypt`, 2FAS `PBKDF2`, Ente `Argon2id + XChaCha20-Poly1305`, Proton, Bitwarden), а также экспорт/восстановление собственного зашифрованного бэкапа ZeroLatch `.enc.json`.
+- **Профили и опциональный E2EE-синк** — Разделяйте ключи по пространствам (`Личный`, `Рабочий` и т.д.) и при желании подключайте разные Google-аккаунты к разным профилям через скрытый `appDataFolder` с CRDT-слиянием (`updatedAt` / `deletedAt`).
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="./.github/readme/options-sync.png" width="100%" alt="Раздел Профили и синк в ZeroLatch с настройкой Google Drive" />
+      <p align="center"><sub><strong>Профили и E2EE-синк</strong> — независимые пространства и бэкап в Google Drive</sub></p>
+    </td>
+    <td width="50%">
+      <img src="./.github/readme/security-audit.png" width="100%" alt="Вкладка Аудит безопасности ZeroLatch с проверкой целостности AES-256-GCM" />
+      <p align="center"><sub><strong>Аудит безопасности</strong> — статус RAM-сессии, проверка AES-GCM и живые права</sub></p>
+    </td>
+  </tr>
+</table>
 
 ## Архитектура Zero-Backend
 
 ```mermaid
 flowchart LR
-  WebPage["Веб-страница (Host DOM)"] <-->|Только метаданные и 6-8 цифр| ShadowUI["Закрытый ShadowRoot (mode: closed)"]
-  ShadowUI <-->|chrome.runtime.sendMessage (проверка origin и eTLD+1)| SW["Background Service Worker"]
-  SW <-->|DEK только в RAM| Session["chrome.storage.session (TRUSTED_CONTEXTS)"]
-  SW <-->|AES-256-GCM Envelope v2| Local["chrome.storage.local (TRUSTED_CONTEXTS)"]
-  SW <-.->|Опционально: E2EE blob| Drive["Google Drive appDataFolder"]
+  WebPage["Веб-страница Host DOM"] <-->|"Метаданные и 5-8 символов кода"| ShadowUI["Закрытый ShadowRoot UI"]
+  ShadowUI <-->|"IPC с проверкой origin и eTLD+1"| SW["Background Service Worker"]
+  SW <-->|"DEK только в RAM"| Session["chrome.storage.session (TRUSTED_CONTEXTS)"]
+  SW <-->|"AES-256-GCM Envelope v2"| Local["chrome.storage.local (TRUSTED_CONTEXTS)"]
+  SW -.->|"Опциональный E2EE-бэкап"| Drive["Google Drive appDataFolder"]
 ```
 
-- **0 серверов разработчика, 0 телеметрии, 0 внешних шрифтов и фавиконок.**
-- Локальный WASM-декодер QR (`public/wasm/zxing_reader.wasm`) упакован внутри расширения с `use_dynamic_url: true` — без обращений к CDN.
-- Минимальные права при установке (`storage`, `alarms`, `idle`, `activeTab`, `scripting`) — без `<all_urls>` и без `host_permissions`.
+- **0 серверов разработчика, 0 телеметрии, 0 внешних шрифтов и CDN.**
+- WASM-декодер и шрифты (`@fontsource-variable/montserrat`) полностью вшиты в пакет (`3.23 MB`).
 
-## Настройка синхронизации через личный Google Cloud OAuth Client ID
+---
 
-Чтобы использовать E2EE-синхронизацию через скрытую папку `appDataFolder` вашего Google Диска:
+## Установка
 
-1. Откройте [Google Cloud Console](https://console.cloud.google.com/) и создайте новый проект.
+### Вариант A — Через GitHub Releases
+1. Скачайте `zerolatch-chrome-mv3.zip` со страницы [Releases](https://github.com/perlyer/zerolatch/releases) и распакуйте архив.
+2. Откройте `chrome://extensions` в Chrome, Brave, Edge или Arc.
+3. Включите **Режим разработчика**, нажмите **Загрузить распакованное расширение** и выберите распакованную папку.
+
+> Расширение `v0.1.0` (`njddnfkmajjlbejdhfeoneegocpegppe`) также отправлено на модерацию в Chrome Web Store — ссылка на магазин появится после ревью.
+
+<details>
+<summary><strong>Опционально: настройка синка через личный Google Cloud OAuth Client ID</strong></summary>
+
+1. Откройте [Google Cloud Console](https://console.cloud.google.com/) и создайте проект.
 2. Включите **Google Drive API**.
-3. В разделе **OAuth consent screen** (или **Google Auth Platform → Audience / Data Access**):
+3. В **OAuth consent screen** (**Google Auth Platform → Audience / Data Access**):
    - добавьте скоупы `https://www.googleapis.com/auth/drive.appdata` и `https://www.googleapis.com/auth/userinfo.email`;
-   - если приложение находится в статусе **Testing**, обязательно добавьте свои Google-аккаунты в список **Test users** (иначе Google вернёт ошибку `Access blocked` при входе).
-4. В разделе **Clients / Credentials** создайте **OAuth 2.0 Client ID** строго типа **Web application** (не *Chrome Extension* и не API key) и добавьте ваш Redirect URI `https://<EXTENSION_ID>.chromiumapp.org/oauth2` (показан в настройках ZeroLatch) в **Authorized redirect URIs**.
-5. Вставьте Client ID (или загрузите JSON клиента) в разделе **Настройки → Профили и синк** и подключите нужные Google-аккаунты к профилям (`Личный`, `Рабочий` и т.д.).
+   - пока статус **Testing**, обязательно добавьте свой Gmail в **Test users**, иначе Google вернёт `Access blocked`.
+4. В **Clients / Credentials** создайте **OAuth 2.0 Client ID** строго типа **Web application** (не *Chrome Extension* и не API key) и добавьте Redirect URI вида `https://<EXTENSION_ID>.chromiumapp.org/oauth2` (показан в настройках ZeroLatch) в **Authorized redirect URIs**.
+5. Вставьте Client ID (или JSON клиента) в **Настройки → Профили и синк** и нажмите **Connect Drive**.
 
-## Локальная разработка и воспроизводимая сборка
+</details>
+
+## Сборка из исходников и проверка SLSA
 
 Требования: Node.js `24.13.1` (`.nvmrc`) и `pnpm@12.6.0`.
 
@@ -72,4 +127,4 @@ sha256sum -c dist-release/SHA256SUMS
 
 ## Лицензия
 
-[MIT](LICENSE) · См. [NOTICE](NOTICE) для атрибуции открытых зависимостей и доменного индекса `2fa.directory`.
+[MIT](LICENSE) · См. [NOTICE](NOTICE) для атрибуции зависимостей и доменного индекса.

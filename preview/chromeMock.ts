@@ -20,7 +20,7 @@ const now = Date.now();
 const INITIAL_SPACES: AccountSpace[] = [
   {
     id: 'sp-personal',
-    label: 'Личный',
+    label: 'Personal',
     colorTag: '#10b981',
     updatedAt: now - 3600_000,
     syncProvider: {
@@ -32,7 +32,7 @@ const INITIAL_SPACES: AccountSpace[] = [
   },
   {
     id: 'sp-work',
-    label: 'Рабочий',
+    label: 'Work',
     colorTag: '#38bdf8',
     updatedAt: now - 7200_000,
     syncProvider: {
@@ -71,7 +71,7 @@ const INITIAL_ENTRIES: OtpEntry[] = [
     id: 'e-github-personal',
     spaceId: 'sp-personal',
     issuer: 'GitHub',
-    accountName: 'perlyer.home@gmail.com',
+    accountName: 'alex.personal@gmail.com',
     secretBase32: 'GEZDGNBVGY3TQOJQ',
     kind: 'totp',
     algorithm: 'SHA1',
