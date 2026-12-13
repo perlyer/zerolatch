@@ -3,6 +3,7 @@ import { parseOtpAuthUri } from '../otp/uri';
 import {
   type QrCropRect,
   decodeQrFromImageSource,
+  decodeQrFromImgElement,
   decodeQrFromSvgElement,
 } from '../qr/scanner';
 import type { OtpEntryDraft } from '../types';
@@ -22,13 +23,13 @@ export type QrScanCandidate =
     };
 
 const MANUAL_SECRET_CUE_RE =
-  /(setup\s*key|secret\s*key|manual\s*entry|enter\s*this\s*key|секретный\s*ключ|ключ\s*настройки|код\s*настройки)/i;
+  /(setup\s*key|secret\s*key|manual\s*entry|enter\s*(?:this|the)\s*(?:code|key|secret)|manual(?:ly)?\s*(?:enter|add|setup|key)|no\s*qr|can'?t\s*scan|totp|authenticator|two[-_\s]?factor|2fa|секрет(?:ный)?\s*(?:ключ|код)|ключ\s*настройки|код\s*настройки|нет\s*qr|не\s*можете\s*отсканировать|введите\s*(?:этот|данный)?\s*(?:код|ключ)|приложение\s*(?:totp|аутентификации)|(?:код|ключ)\s*вручную)/i;
 const QR_2FA_CUE_RE =
   /(qr\s*code|2fa|mfa|totp|two[-_\s]?factor|authenticator|scan\s*(?:the|this)?\s*(?:qr|code)|setup\s*key|secret\s*key|двухфактор|аутентификатор|отсканируйте|qr[-\s]?код)/i;
 const BASE32_TOKEN_RE = /\b([A-Z2-7]{4}(?:[\s-]?[A-Z2-7]{4}){3,}[A-Z2-7=]*)\b/gi;
 
 function isSquareQrDimension(rect: DOMRect): boolean {
-  if (rect.width < 80 || rect.width > 450 || rect.height < 80 || rect.height > 450) {
+  if (rect.width < 80 || rect.width > 760 || rect.height < 80 || rect.height > 760) {
     return false;
   }
   const ratio = rect.width / rect.height;
@@ -122,7 +123,19 @@ function isSameOriginUrl(rawSrc: string, doc: Document): boolean {
   }
 }
 
-function extractManualBase32Fallback(doc: Document): QrScanCandidate | null {
+function collectManualContextText(el: Element): string {
+  const parts: string[] = [];
+  let current: Element | null = el.parentElement;
+  for (let depth = 0; depth < 3 && current; depth++) {
+    if (current.tagName === 'BODY' || current.tagName === 'HTML') break;
+    const text = (current.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (text) parts.push(text.slice(0, 600));
+    current = current.parentElement;
+  }
+  return parts.join(' ').slice(0, 900);
+}
+
+export function extractManualBase32Fallback(doc: Document = document): QrScanCandidate | null {
   const pass1 = Array.from(
     doc.querySelectorAll('code, pre, kbd, input[readonly], textarea[readonly]'),
   );
@@ -139,8 +152,8 @@ function extractManualBase32Fallback(doc: Document): QrScanCandidate | null {
     const trimmed = rawText.trim();
     if (trimmed.length < 16 || trimmed.length > 400) continue;
 
-    const parentText = (el.parentElement?.textContent ?? trimmed).slice(0, 600);
-    if (!MANUAL_SECRET_CUE_RE.test(parentText)) continue;
+    const contextText = collectManualContextText(el) || trimmed;
+    if (!MANUAL_SECRET_CUE_RE.test(contextText)) continue;
 
     let isMonoOrCode = el.matches('code, pre, kbd, input, textarea');
     if (!isMonoOrCode && view && typeof view.getComputedStyle === 'function') {
@@ -194,10 +207,32 @@ function extractManualBase32Fallback(doc: Document): QrScanCandidate | null {
   return null;
 }
 
+function pushCorsCandidate(
+  acc: QrScanCandidate[],
+  el: Element,
+  doc: Document,
+  rect: DOMRect,
+  allowCorsScreenshot: boolean,
+): void {
+  if (!allowCorsScreenshot) return;
+  if (!isElementVisibleInViewport(el, doc, rect) || !isNearQrOr2faCues(el)) return;
+  acc.push({
+    tier: 'cors-screenshot',
+    rect: {
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+    },
+    sourceElement: el,
+  });
+}
+
 /**
  * 3-tier QR enrollment scanner:
  * - Tier 1 (DOM): `a[href^="otpauth://"]`, square `<canvas>`, `<svg>`, same-origin / data / blob `<img>`
- * - Tier 2 (CORS fallback): cross-origin square `<img>` coordinates for `captureVisibleTab` + `OffscreenCanvas`
+ * - Tier 2 (CORS/CSP fallback): visible QR-cued element coordinates for `captureVisibleTab` + `OffscreenCanvas`
  * - Tier 3 (Text fallback): manual RFC 4648 Base32 secret near Setup/Secret key labels
  */
 export async function scanPageForQrEnrollment(
@@ -205,6 +240,8 @@ export async function scanPageForQrEnrollment(
   options?: { allowCorsScreenshot?: boolean },
 ): Promise<QrScanCandidate | null> {
   const allowCorsScreenshot = options?.allowCorsScreenshot === true;
+  const corsCandidates: QrScanCandidate[] = [];
+
   // Tier 1a: direct otpauth:// link
   const otpLink = doc.querySelector<HTMLAnchorElement>('a[href^="otpauth://"]');
   if (otpLink) {
@@ -233,7 +270,8 @@ export async function scanPageForQrEnrollment(
         };
       }
     } catch {
-      // Tainted canvas falls back below if needed
+      // Tainted canvas or CSP-blocked WASM falls back to background screenshot capture
+      pushCorsCandidate(corsCandidates, canvas, doc, rect, allowCorsScreenshot);
     }
   }
 
@@ -253,12 +291,12 @@ export async function scanPageForQrEnrollment(
         };
       }
     } catch {
-      // Ignore decorative SVGs
+      // Decorative SVG or CSP-blocked WASM falls back to background screenshot capture when QR-cued
+      pushCorsCandidate(corsCandidates, svg, doc, rect, allowCorsScreenshot);
     }
   }
 
   // Tier 1d & Tier 2: <img>
-  const corsCandidates: QrScanCandidate[] = [];
   for (const img of Array.from(doc.querySelectorAll('img'))) {
     if (!img.complete || img.naturalWidth === 0) continue;
     const rect = img.getBoundingClientRect();
@@ -271,8 +309,20 @@ export async function scanPageForQrEnrollment(
 
     if (isInlineOrSameOrigin) {
       try {
-        const decoded = await decodeQrFromImageSource(img);
-        const uri = decoded.find((v) => v.toLowerCase().startsWith('otpauth://'));
+        let decoded: string[] = [];
+        try {
+          decoded = await decodeQrFromImageSource(img);
+        } catch {
+          decoded = [];
+        }
+        let uri = decoded.find((v) => v.toLowerCase().startsWith('otpauth://'));
+        if (!uri) {
+          const srcLower = (img.currentSrc || img.src || '').toLowerCase();
+          if (srcLower.startsWith('data:') || /\.svg(?:$|\?)/i.test(srcLower)) {
+            decoded = await decodeQrFromImgElement(img);
+            uri = decoded.find((v) => v.toLowerCase().startsWith('otpauth://'));
+          }
+        }
         if (uri) {
           return {
             tier: 'dom-img',
@@ -283,27 +333,11 @@ export async function scanPageForQrEnrollment(
         }
         continue;
       } catch {
-        // Fall through to CORS screenshot capture if enabled
+        // Fall through to screenshot capture if enabled (e.g. host CSP blocked WASM)
       }
     }
 
-    if (
-      allowCorsScreenshot &&
-      isElementVisibleInViewport(img, doc, rect) &&
-      isNearQrOr2faCues(img)
-    ) {
-      corsCandidates.push({
-        tier: 'cors-screenshot',
-        rect: {
-          left: rect.left,
-          top: rect.top,
-          width: rect.width,
-          height: rect.height,
-          devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-        },
-        sourceElement: img,
-      });
-    }
+    pushCorsCandidate(corsCandidates, img, doc, rect, allowCorsScreenshot);
   }
 
   if (allowCorsScreenshot && corsCandidates.length > 0) {

@@ -119,4 +119,68 @@ describe('QR Enrollment Scanner', () => {
 
     decodeSpy.mockRestore();
   });
+
+  it('extracts PyPI Russian and English manual TOTP secrets when QR cannot be decoded directly', async () => {
+    const happyWin = window as unknown as { happyDOM?: { setURL: (url: string) => void } };
+    happyWin.happyDOM?.setURL('https://pypi.org/manage/account/totp-provision');
+    document.title = 'PyPI · Настройка приложения';
+
+    document.body.innerHTML = `
+      <div class="totp-provision">
+        <p><strong>Нет QR-сканера?</strong> Введите этот код в ваше приложение TOTP: <code>JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP</code></p>
+        <button type="button">Копировать</button>
+      </div>
+    `;
+
+    const ruFound = await scanPageForQrEnrollment(document);
+    expect(ruFound?.tier).toBe('manual-text');
+    if (ruFound && ruFound.tier !== 'cors-screenshot') {
+      expect(ruFound.draft.secretBase32).toBe('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP');
+      expect(ruFound.draft.allowedDomains).toContain('pypi.org');
+    }
+
+    document.body.innerHTML = `
+      <div class="totp-provision">
+        <p><strong>No QR scanner?</strong> Enter this code into your TOTP application: <code>GEZDGNBVGY3TQOJQGEZDGNBV</code></p>
+      </div>
+    `;
+
+    const enFound = await scanPageForQrEnrollment(document);
+    expect(enFound?.tier).toBe('manual-text');
+    if (enFound && enFound.tier !== 'cors-screenshot') {
+      expect(enFound.draft.secretBase32).toBe('GEZDGNBVGY3TQOJQGEZDGNBV');
+    }
+  });
+
+  it('supports large (~520px) square QRs and rejects oversized (>=800px) elements', async () => {
+    const decodeSvgSpy = vi
+      .spyOn(qrScanner, 'decodeQrFromSvgElement')
+      .mockRejectedValue(new Error('CSP blocked WASM'));
+
+    document.body.innerHTML = `
+      <div class="totp-provision">
+        <p>Отсканируйте QR-код с помощью приложения аутентификации</p>
+        <svg id="large-qr"></svg>
+        <svg id="huge-banner"></svg>
+      </div>
+    `;
+
+    const largeSvg = document.getElementById('large-qr') as unknown as SVGSVGElement;
+    largeSvg.getBoundingClientRect = () =>
+      ({ left: 20, top: 20, right: 540, bottom: 540, width: 520, height: 520 }) as DOMRect;
+
+    const hugeSvg = document.getElementById('huge-banner') as unknown as SVGSVGElement;
+    hugeSvg.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 900, bottom: 900, width: 900, height: 900 }) as DOMRect;
+
+    const foundLarge = await scanPageForQrEnrollment(document, { allowCorsScreenshot: true });
+    expect(foundLarge?.tier).toBe('cors-screenshot');
+    expect(foundLarge?.sourceElement).toBe(largeSvg);
+
+    largeSvg.remove();
+    const foundHuge = await scanPageForQrEnrollment(document, { allowCorsScreenshot: true });
+    expect(foundHuge).toBeNull();
+
+    decodeSvgSpy.mockRestore();
+  });
 });

@@ -48,6 +48,26 @@ export async function decodeQrFromImageSource(
     .filter((value) => value.length > 0);
 }
 
+/**
+ * Rasterizes an `<img>` onto an opaque white `<canvas>` and decodes it
+ * (fixes SVG data URLs and transparent-background QR codes).
+ */
+export async function decodeQrFromImgElement(img: HTMLImageElement): Promise<string[]> {
+  const rect = img.getBoundingClientRect();
+  const width = Math.max(240, Math.min(800, Math.round(img.naturalWidth || rect.width || 300)));
+  const height = Math.max(240, Math.min(800, Math.round(img.naturalHeight || rect.height || 300)));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return [];
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height);
+  return await decodeQrFromImageSource(canvas);
+}
+
 export async function decodeQrFromBlob(blob: Blob): Promise<string[]> {
   const bitmap = await createImageBitmap(blob);
   try {

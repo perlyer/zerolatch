@@ -4,7 +4,10 @@ import { type DetectedOtpTarget, detectOtpTargets } from '../../src/core/autofil
 import { fillOtpTarget } from '../../src/core/autofill/filler';
 import { attachLoginCorrelator } from '../../src/core/autofill/loginCorrelator';
 import { detectPageTheme } from '../../src/core/autofill/pageTheme';
-import { scanPageForQrEnrollment } from '../../src/core/autofill/qrEnrollment';
+import {
+  extractManualBase32Fallback,
+  scanPageForQrEnrollment,
+} from '../../src/core/autofill/qrEnrollment';
 import type {
   BgToContentMessage,
   CapturedQrPreviewResponse,
@@ -350,6 +353,15 @@ export default defineContentScript({
                 type: 'CAPTURE_QR_REGION',
                 rect: qrCandidate.rect,
               });
+              if (!preview?.found) {
+                const manualFallback = extractManualBase32Fallback(document);
+                if (manualFallback && manualFallback.tier === 'manual-text') {
+                  preview = await sendToBackground<CapturedQrPreviewResponse>({
+                    type: 'CHECK_QR_DRAFT_STATUS',
+                    draft: manualFallback.draft,
+                  });
+                }
+              }
             } else {
               preview = await sendToBackground<CapturedQrPreviewResponse>({
                 type: 'CHECK_QR_DRAFT_STATUS',
