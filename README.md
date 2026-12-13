@@ -9,7 +9,8 @@
 <p align="center">Zero-knowledge, zero-backend 2FA authenticator &amp; smart autofill extension for Chrome, Brave, Edge &amp; Arc (Manifest V3).</p>
 
 <p align="center">
-  <a href="https://github.com/perlyer/zerolatch/releases/latest"><strong>Releases</strong></a> ·
+  <a href="https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe"><strong>Chrome Web Store</strong></a> ·
+  <a href="https://github.com/perlyer/zerolatch/releases/latest">Releases</a> ·
   <a href="https://perlyer.github.io/zerolatch/">Website</a> ·
   <a href="#faq">FAQ</a> ·
   <a href="./PRIVACY.md">Privacy Policy</a> ·
@@ -19,6 +20,7 @@
 </p>
 
 <p align="center">
+  <a href="https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe"><img alt="Chrome Web Store" src="https://img.shields.io/badge/Chrome%20Web%20Store-Available-2563eb?style=flat-square&logo=googlechrome&logoColor=white"></a>
   <a href="https://github.com/perlyer/zerolatch/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/perlyer/zerolatch/ci.yml?branch=main&style=flat-square&label=CI&color=2ea44f"></a>
   <a href="https://github.com/perlyer/zerolatch/releases"><img alt="Release" src="https://img.shields.io/github/v/release/perlyer/zerolatch?style=flat-square&label=Release&color=3b82f6"></a>
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/github/license/perlyer/zerolatch?style=flat-square&label=License&color=64748b"></a>
@@ -81,18 +83,19 @@ flowchart LR
 ```
 
 - **0 developer servers, 0 telemetry, 0 remote fonts, 0 third-party CDNs.**
-- All `wasm` and `@fontsource-variable/montserrat` assets are bundled locally inside the extension package (`3.23 MB`).
+- All `wasm` and `@fontsource-variable/montserrat` assets are bundled locally inside the extension package (`2.84 MB`).
 
 ---
 
 ## Install
 
-### Option A — GitHub Releases (Ready Package)
+### Option A — Chrome Web Store (Recommended)
+Install directly from the **[ZeroLatch Chrome Web Store listing](https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe)** in Chrome, Brave, Edge, or Arc.
+
+### Option B — GitHub Releases (Reproducible ZIP)
 1. Download `zerolatch-chrome-mv3.zip` from [Releases](https://github.com/perlyer/zerolatch/releases) and extract it to a folder.
 2. Open `chrome://extensions` in Chrome, Brave, Edge, or Arc.
 3. Enable **Developer mode** (top right), click **Load unpacked**, and select the extracted folder.
-
-> ZeroLatch `v0.1.0` (`njddnfkmajjlbejdhfeoneegocpegppe`) is also submitted to the Chrome Web Store; direct store link will be added once review completes.
 
 <details>
 <summary><strong>Optional: Google Drive Sync Setup (Personal Google Cloud OAuth Client ID)</strong></summary>
@@ -115,8 +118,8 @@ ZeroLatch ships without a central OAuth backend so synced encrypted vaults stay 
   ZeroLatch imports Google Authenticator migration QR batches (`otpauth-migration://`) as well as plain and encrypted JSON backups from Aegis (`scrypt`), 2FAS (`PBKDF2`), Ente Auth (`Argon2id + XChaCha20-Poly1305`), Proton Authenticator, and Bitwarden.
 - **Does it support 5-character Steam Guard codes and HOTP?**  
   Yes — ZeroLatch supports standard 6–8 digit TOTP, counter-based HOTP, and 5-character Steam Guard tokens.
-- **When will the Chrome Web Store release be live?**  
-  ZeroLatch `v0.1.0` (`njddnfkmajjlbejdhfeoneegocpegppe`) is submitted and currently under Chrome Web Store review. Meanwhile, you can install the reproducible release build via **Load unpacked**.
+- **Where can I install ZeroLatch?**  
+  You can install directly from the [Chrome Web Store](https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe), download the verifiable build archive from [GitHub Releases](https://github.com/perlyer/zerolatch/releases/latest), or build locally from source.
 - **Why are there zero install-time `host_permissions`?**  
   ZeroLatch uses `activeTab` and explicit per-site permissions so it cannot read or inject scripts into websites in the background.
 

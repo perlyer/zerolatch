@@ -9,7 +9,8 @@
 <p align="center">Zero-Knowledge и Zero-Backend 2FA-аутентификатор с умной автоподстановкой для Chrome, Brave, Edge и Arc (Manifest V3).</p>
 
 <p align="center">
-  <a href="https://github.com/perlyer/zerolatch/releases/latest"><strong>Релизы</strong></a> ·
+  <a href="https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe"><strong>Chrome Web Store</strong></a> ·
+  <a href="https://github.com/perlyer/zerolatch/releases/latest">Релизы</a> ·
   <a href="https://perlyer.github.io/zerolatch/">Сайт</a> ·
   <a href="#частые-вопросы">FAQ</a> ·
   <a href="./PRIVACY.md">Privacy Policy</a> ·
@@ -19,6 +20,7 @@
 </p>
 
 <p align="center">
+  <a href="https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe"><img alt="Chrome Web Store" src="https://img.shields.io/badge/Chrome%20Web%20Store-Available-2563eb?style=flat-square&logo=googlechrome&logoColor=white"></a>
   <a href="https://github.com/perlyer/zerolatch/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/perlyer/zerolatch/ci.yml?branch=main&style=flat-square&label=CI&color=2ea44f"></a>
   <a href="https://github.com/perlyer/zerolatch/releases"><img alt="Release" src="https://img.shields.io/github/v/release/perlyer/zerolatch?style=flat-square&label=Release&color=3b82f6"></a>
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/github/license/perlyer/zerolatch?style=flat-square&label=License&color=64748b"></a>
@@ -81,18 +83,19 @@ flowchart LR
 ```
 
 - **0 серверов разработчика, 0 телеметрии, 0 внешних шрифтов и CDN.**
-- WASM-декодер и шрифты (`@fontsource-variable/montserrat`) полностью вшиты в пакет (`3.23 MB`).
+- WASM-декодер и шрифты (`@fontsource-variable/montserrat`) полностью вшиты в пакет (`2.84 MB`).
 
 ---
 
 ## Установка
 
-### Вариант A — Через GitHub Releases
+### Вариант A — Через Chrome Web Store (рекомендуется)
+Установите напрямую со страницы **[ZeroLatch в Chrome Web Store](https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe)** для Chrome, Brave, Edge и Arc.
+
+### Вариант B — Через GitHub Releases (воспроизводимая сборка)
 1. Скачайте `zerolatch-chrome-mv3.zip` со страницы [Releases](https://github.com/perlyer/zerolatch/releases) и распакуйте архив.
 2. Откройте `chrome://extensions` в Chrome, Brave, Edge или Arc.
 3. Включите **Режим разработчика**, нажмите **Загрузить распакованное расширение** и выберите распакованную папку.
-
-> Расширение `v0.1.0` (`njddnfkmajjlbejdhfeoneegocpegppe`) также отправлено на модерацию в Chrome Web Store — ссылка на магазин появится после ревью.
 
 <details>
 <summary><strong>Опционально: настройка синка через личный Google Cloud OAuth Client ID</strong></summary>
@@ -113,8 +116,8 @@ flowchart LR
   ZeroLatch поддерживает пакетный импорт QR-кодов из Google Authenticator (`otpauth-migration://`), а также обычные и зашифрованные JSON-экспорты из Aegis (`scrypt`), 2FAS (`PBKDF2`), Ente Auth (`Argon2id + XChaCha20-Poly1305`), Proton и Bitwarden.
 - **Поддерживаются ли 5-символьные коды Steam Guard и HOTP?**  
   Да — работают 6–8-значные TOTP, счётчиковые HOTP и 5-символьные токены Steam.
-- **Когда расширение появится в Chrome Web Store?**  
-  Версия `v0.1.0` (`njddnfkmajjlbejdhfeoneegocpegppe`) уже отправлена и проходит модерацию Chrome Web Store. Пока её можно поставить вручную через **Загрузить распакованное расширение**.
+- **Где можно установить ZeroLatch?**  
+  Прямо из [Chrome Web Store](https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe), скачать воспроизводимый ZIP-архив из [GitHub Releases](https://github.com/perlyer/zerolatch/releases/latest) или собрать локально из исходников.
 - **Почему при установке не запрашиваются права на все сайты (`host_permissions`)?**  
   Используются `activeTab` и точечные разрешения по клику, поэтому расширение никогда не читает веб-страницы в фоне.
 
