@@ -124,14 +124,23 @@ const SHORT_EXPLICIT_AUTH_RE = /(?:^|[^a-z0-9\u0400-\u04ff])(?:2fa|2фа)(?:$|[^
 
 const RECOVERY_ONLY_MARKERS = ['recovery', 'backup', 'резервн', 'восстановлен'];
 
-function collectAllElementsDeep(root: Document | ShadowRoot | Element): Element[] {
-  const result: Element[] = [];
+const SKIP_SUBTREE_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
+
+function collectInputsDeep(root: Document | ShadowRoot | Element): HTMLInputElement[] {
+  const inputs: HTMLInputElement[] = [];
   const stack: Array<Document | ShadowRoot | Element> = [root];
 
   while (stack.length > 0) {
     const node = stack.pop()!;
     if (node instanceof Element) {
-      result.push(node);
+      const upperTag = node.tagName.toUpperCase();
+      if (upperTag === 'INPUT') {
+        inputs.push(node as HTMLInputElement);
+        continue;
+      }
+      if (SKIP_SUBTREE_TAGS.has(upperTag)) {
+        continue;
+      }
       if (node.shadowRoot) {
         stack.push(node.shadowRoot);
       }
@@ -142,10 +151,64 @@ function collectAllElementsDeep(root: Document | ShadowRoot | Element): Element[
       if (child) stack.push(child);
     }
   }
+  return inputs;
+}
+
+interface VisibilityCache {
+  styles: Map<Element, CSSStyleDeclaration>;
+  ancestorHidden: Map<Element, boolean>;
+  elements: Map<HTMLInputElement, boolean>;
+}
+
+function createVisibilityCache(): VisibilityCache {
+  return {
+    styles: new Map(),
+    ancestorHidden: new Map(),
+    elements: new Map(),
+  };
+}
+
+function getCachedStyle(
+  view: Window,
+  el: Element,
+  styles?: Map<Element, CSSStyleDeclaration>,
+): CSSStyleDeclaration {
+  if (styles) {
+    const cached = styles.get(el);
+    if (cached) return cached;
+  }
+  const style = view.getComputedStyle(el);
+  styles?.set(el, style);
+  return style;
+}
+
+function getInputAttrType(input: HTMLInputElement): string {
+  const attr = input.getAttribute('type');
+  if (!attr) return 'text';
+  const lower = attr.trim().toLowerCase();
+  return lower || 'text';
+}
+
+function isSupportedCandidateType(type: string): boolean {
+  return type === 'text' || type === 'tel' || type === 'number' || type === 'password';
+}
+
+export function isElementVisibleOrOverlayOtp(
+  el: HTMLInputElement,
+  cache?: VisibilityCache,
+): boolean {
+  const cachedEl = cache?.elements.get(el);
+  if (cachedEl !== undefined) return cachedEl;
+
+  const result = computeElementVisibleOrOverlayOtp(el, cache);
+  cache?.elements.set(el, result);
   return result;
 }
 
-export function isElementVisibleOrOverlayOtp(el: HTMLInputElement): boolean {
+function computeElementVisibleOrOverlayOtp(
+  el: HTMLInputElement,
+  cache?: VisibilityCache,
+): boolean {
   if (el.disabled || el.readOnly) return false;
   if (el.type === 'hidden') return false;
   if (el.getAttribute('aria-hidden') === 'true') return false;
@@ -167,11 +230,11 @@ export function isElementVisibleOrOverlayOtp(el: HTMLInputElement): boolean {
   const hasOtpHint =
     isOneTimeAttr ||
     el.getAttribute('data-input-otp') !== null ||
-    el.className.toLowerCase().includes('otp');
+    (el.className ?? '').toLowerCase().includes('otp');
 
   const view = el.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
   if (view && typeof view.getComputedStyle === 'function') {
-    const style = view.getComputedStyle(el);
+    const style = getCachedStyle(view, el, cache?.styles);
     if (style.display === 'none' || style.visibility === 'hidden') {
       return false;
     }
@@ -179,16 +242,30 @@ export function isElementVisibleOrOverlayOtp(el: HTMLInputElement): boolean {
       return false;
     }
 
+    const docEl = el.ownerDocument?.documentElement;
+    const walked: Element[] = [];
     let ancestor: Element | null = el.parentElement;
+    let hidden = false;
+
     while (ancestor) {
+      const cachedHidden = cache?.ancestorHidden.get(ancestor);
+      if (cachedHidden !== undefined) {
+        hidden = cachedHidden;
+        break;
+      }
+      walked.push(ancestor);
+
       if (ancestor.getAttribute('aria-hidden') === 'true') {
-        return false;
+        hidden = true;
+        break;
       }
-      const ancestorStyle = view.getComputedStyle(ancestor);
+      const ancestorStyle = getCachedStyle(view, ancestor, cache?.styles);
       if (ancestorStyle.display === 'none' || ancestorStyle.visibility === 'hidden') {
-        return false;
+        hidden = true;
+        break;
       }
-      if (ancestor === el.ownerDocument?.documentElement) break;
+      if (ancestor === docEl) break;
+
       const nextParent: Element | null = ancestor.parentElement;
       if (!nextParent) {
         const rootNode = ancestor.getRootNode?.();
@@ -199,6 +276,13 @@ export function isElementVisibleOrOverlayOtp(el: HTMLInputElement): boolean {
       }
       ancestor = nextParent;
     }
+
+    if (cache) {
+      for (const node of walked) {
+        cache.ancestorHidden.set(node, hidden);
+      }
+    }
+    if (hidden) return false;
   }
 
   return true;
@@ -238,17 +322,18 @@ export function extractContextText(el: Element, maxChars = 2000): string {
   const cleanText = (node: Element): string =>
     (node.textContent ?? '').replace(/\s+/g, ' ').trim();
 
-  const semanticContainer = el.closest('form') ?? el.closest('[role="dialog"]');
+  const semanticContainer = el.closest('form, [role="dialog"]');
   if (semanticContainer) {
     return cleanText(semanticContainer).slice(0, maxChars);
   }
 
+  const ownerDoc = el.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
   // React/Vue OTP modals often use nested <div> wrappers without <form> or role="dialog";
   // walk up from immediate empty input-row wrappers until heading/prompt text is reached.
   let current: Element | null = el.parentElement;
   let fallbackText = '';
   for (let depth = 0; depth < 5 && current; depth++) {
-    if (current === document.body || current === document.documentElement) break;
+    if (current === ownerDoc?.body || current === ownerDoc?.documentElement) break;
     const text = cleanText(current);
     if (text.length >= 12) {
       return text.slice(0, maxChars);
@@ -328,7 +413,8 @@ function isSupportedInputType(input: HTMLInputElement, hasExplicitTotpMarker: bo
   return false;
 }
 
-function scoreSingleInput(input: HTMLInputElement): number {
+function scoreSingleInput(input: HTMLInputElement): { score: number; contextText: string } {
+  const zero = { score: 0, contextText: '' };
   // Always read autocomplete via getAttribute (happy-dom/browser property vs attr edge cases)
   const autocompleteTokens = (input.getAttribute('autocomplete') ?? '')
     .toLowerCase()
@@ -336,32 +422,51 @@ function scoreSingleInput(input: HTMLInputElement): number {
     .filter(Boolean);
   const hasOneTimeCodeAttr = autocompleteTokens.includes('one-time-code');
 
+  // Reject explicit contact-field or login-password autocomplete attributes early
+  const hasNonOtpAutocomplete = autocompleteTokens.some(
+    (t) =>
+      t === 'email' ||
+      t === 'username' ||
+      t === 'tel' ||
+      t.startsWith('tel-') ||
+      t === 'current-password' ||
+      t === 'new-password',
+  );
+  if (hasNonOtpAutocomplete && !hasOneTimeCodeAttr) {
+    return zero;
+  }
+
   const identityText = getInputIdentityText(input);
+  if (!hasOneTimeCodeAttr && containsAny(identityText, CONTACT_EXCLUDE_MARKERS)) {
+    return zero;
+  }
+
   const promptText = getInputPromptText(input);
   const labelText = getLabelTextForInput(input).toLowerCase();
   const signalText = `${identityText} ${promptText} ${labelText}`;
-  const contextSnippet = extractContextText(input, 800).toLowerCase();
+
+  // Stop-filter exclusions (unless explicitly autocomplete="one-time-code")
+  if (!hasOneTimeCodeAttr && hasAlwaysExcludeMarker(signalText)) {
+    return zero;
+  }
+
+  const inputType = getInputAttrType(input);
+  if (
+    inputType === 'password' &&
+    !hasOneTimeCodeAttr &&
+    !hasPositiveMarker(signalText) &&
+    (identityText.includes('password') || promptText.includes('password'))
+  ) {
+    return zero;
+  }
+
+  const contextText = extractContextText(input, 2000);
+  const contextSnippet = contextText.slice(0, 800).toLowerCase();
   const combinedText = `${signalText} ${contextSnippet}`;
 
   const hasPositive = hasPositiveMarker(signalText) || hasPositiveMarker(contextSnippet);
   if (!isSupportedInputType(input, hasOneTimeCodeAttr || hasPositive)) {
-    return 0;
-  }
-
-  // Reject explicit contact-field identity attributes (autocomplete/name/id)
-  const hasContactAutocomplete = autocompleteTokens.some(
-    (t) => t === 'email' || t === 'username' || t === 'tel' || t.startsWith('tel-'),
-  );
-  if (hasContactAutocomplete) {
-    return 0;
-  }
-  if (!hasOneTimeCodeAttr && containsAny(identityText, CONTACT_EXCLUDE_MARKERS)) {
-    return 0;
-  }
-
-  // Stop-filter exclusions (unless explicitly autocomplete="one-time-code")
-  if (!hasOneTimeCodeAttr && hasAlwaysExcludeMarker(signalText)) {
-    return 0;
+    return zero;
   }
 
   // Allow 'phone'/'mobile'/'email' in <label> or context prose when explicit authenticator
@@ -369,11 +474,11 @@ function scoreSingleInput(input: HTMLInputElement): number {
   const explicitAuth = hasExplicitAuthMarker(combinedText);
   if (!hasOneTimeCodeAttr) {
     if (containsAny(signalText, CONTACT_PHRASE_EXCLUDE)) {
-      return 0;
+      return zero;
     }
     const promptOrLabel = `${promptText} ${labelText}`;
     if (containsAny(promptOrLabel, CONTACT_EXCLUDE_MARKERS) && !explicitAuth) {
-      return 0;
+      return zero;
     }
   }
 
@@ -384,7 +489,7 @@ function scoreSingleInput(input: HTMLInputElement): number {
     !hasNonSecurityPositiveMarker(combinedText) &&
     (input.maxLength === 3 || input.maxLength === 4 || hasPaymentKeyword(combinedText))
   ) {
-    return 0;
+    return zero;
   }
 
   // Recovery/backup exclusion: allow ONLY if combined with explicit TOTP/Authenticator markers
@@ -397,16 +502,15 @@ function scoreSingleInput(input: HTMLInputElement): number {
     hasOneTimeCodeAttr;
 
   if (hasRecovery && !hasAuthenticatorHint) {
-    return 0;
+    return zero;
   }
 
   // Priority 1 (100 points): autocomplete="one-time-code" regardless of maxlength > 8
   if (hasOneTimeCodeAttr) {
-    return 100;
+    return { score: 100, contextText };
   }
 
   const inputMode = (input.getAttribute('inputmode') ?? '').toLowerCase();
-  const inputType = (input.getAttribute('type') ?? 'text').toLowerCase();
   const isNumericInput = inputMode === 'numeric' || inputType === 'tel' || inputType === 'number';
   const maxLen = input.maxLength;
 
@@ -416,16 +520,16 @@ function scoreSingleInput(input: HTMLInputElement): number {
     if (isNumericInput || maxLen === 6 || maxLen === 8) {
       score += 10;
     }
-    return score;
+    return { score, contextText };
   }
 
   if (hasPositiveMarker(contextSnippet)) {
     if (isNumericInput || (maxLen >= 5 && maxLen <= 8)) {
-      return 70;
+      return { score: 70, contextText };
     }
   }
 
-  return 0;
+  return zero;
 }
 
 function isSegmentedPasswordGroupValid(cells: HTMLInputElement[], lowerCtx: string): boolean {
@@ -469,35 +573,40 @@ function hasNarrowOrOtpCellGeometry(cells: HTMLInputElement[]): boolean {
   });
 }
 
+const NON_TEXT_FORM_TYPES = new Set(['hidden', 'checkbox', 'radio', 'submit', 'button', 'reset']);
+
 function findNearestCellContainer(
   input: HTMLInputElement,
   visibleCandidates: HTMLInputElement[],
+  allVisibleFormInputs: HTMLInputElement[],
+  seenParents: Set<Element>,
 ): { parent: Element; cells: HTMLInputElement[] } | null {
-  const inputType = (input.getAttribute('type') ?? 'text').toLowerCase();
+  const inputType = getInputAttrType(input);
   let ancestor: Element | null = input.parentElement;
   for (let level = 1; level <= 4 && ancestor; level++) {
     const tag = ancestor.tagName.toLowerCase();
     if (tag === 'form' || tag === 'body' || tag === 'html') break;
+    if (seenParents.has(ancestor)) {
+      ancestor = ancestor.parentElement;
+      continue;
+    }
 
     const cells = visibleCandidates.filter((other) => ancestor!.contains(other));
     if (cells.length >= 4 && cells.length <= 8) {
-      const allVisibleInAnc = Array.from(
-        ancestor.querySelectorAll(
-          'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="reset"])',
-        ),
-      ).filter(
-        (el): el is HTMLInputElement =>
-          el instanceof HTMLInputElement && isElementVisibleOrOverlayOtp(el),
-      );
-      if (allVisibleInAnc.length !== cells.length) {
+      let visibleInAncCount = 0;
+      for (const other of allVisibleFormInputs) {
+        if (ancestor.contains(other)) {
+          visibleInAncCount++;
+          if (visibleInAncCount > cells.length) break;
+        }
+      }
+      if (visibleInAncCount !== cells.length) {
         ancestor = ancestor.parentElement;
         continue;
       }
 
       const maxLen1Count = cells.filter((c) => c.getAttribute('maxlength') === '1').length;
-      const sameType = cells.every(
-        (c) => (c.getAttribute('type') ?? 'text').toLowerCase() === inputType,
-      );
+      const sameType = cells.every((c) => getInputAttrType(c) === inputType);
 
       if ((maxLen1Count === cells.length || maxLen1Count === 0) && sameType) {
         return { parent: ancestor, cells };
@@ -509,31 +618,44 @@ function findNearestCellContainer(
   return null;
 }
 
-function findSegmentedGroups(allInputs: HTMLInputElement[]): {
+function findSegmentedGroups(
+  allInputs: HTMLInputElement[],
+  visibleCandidates: HTMLInputElement[],
+  visibilityCache: VisibilityCache,
+): {
   targets: DetectedOtpTarget[];
   consumed: Set<HTMLInputElement>;
 } {
   const consumed = new Set<HTMLInputElement>();
   const targets: DetectedOtpTarget[] = [];
-  const groupsByParent = new Map<Element, HTMLInputElement[]>();
-  const genericGroupsByParent = new Map<Element, HTMLInputElement[]>();
+  if (visibleCandidates.length < 4) {
+    return { targets, consumed };
+  }
 
-  const visibleCandidates = allInputs.filter((input) => {
-    if (!isElementVisibleOrOverlayOtp(input)) return false;
-    const type = (input.getAttribute('type') ?? 'text').toLowerCase();
-    return type === 'text' || type === 'tel' || type === 'number' || type === 'password';
+  const allVisibleFormInputs = allInputs.filter((el) => {
+    const t = getInputAttrType(el);
+    if (NON_TEXT_FORM_TYPES.has(t)) return false;
+    return isElementVisibleOrOverlayOtp(el, visibilityCache);
   });
 
+  const groupsByParent = new Map<Element, HTMLInputElement[]>();
+  const genericGroupsByParent = new Map<Element, HTMLInputElement[]>();
+  const seenParents = new Set<Element>();
+
   for (const input of visibleCandidates) {
-    const found = findNearestCellContainer(input, visibleCandidates);
+    const found = findNearestCellContainer(
+      input,
+      visibleCandidates,
+      allVisibleFormInputs,
+      seenParents,
+    );
     if (!found) continue;
+    seenParents.add(found.parent);
 
     const isMaxLen1Group = found.cells.every((c) => c.getAttribute('maxlength') === '1');
     if (isMaxLen1Group) {
-      if (!groupsByParent.has(found.parent)) {
-        groupsByParent.set(found.parent, found.cells);
-      }
-    } else if (!genericGroupsByParent.has(found.parent)) {
+      groupsByParent.set(found.parent, found.cells);
+    } else {
       genericGroupsByParent.set(found.parent, found.cells);
     }
   }
@@ -550,7 +672,7 @@ function findSegmentedGroups(allInputs: HTMLInputElement[]): {
       continue;
     }
 
-    const isPasswordGrid = (first.getAttribute('type') ?? 'text').toLowerCase() === 'password';
+    const isPasswordGrid = getInputAttrType(first) === 'password';
     if (isPasswordGrid && !isSegmentedPasswordGroupValid(inputs, lowerCtx)) {
       continue;
     }
@@ -558,14 +680,17 @@ function findSegmentedGroups(allInputs: HTMLInputElement[]): {
     const numericSignal = inputs.some((el) => {
       const mode = (el.getAttribute('inputmode') ?? '').toLowerCase();
       const pattern = el.getAttribute('pattern') ?? '';
-      const type = (el.getAttribute('type') ?? 'text').toLowerCase();
+      const type = getInputAttrType(el);
       return mode === 'numeric' || type === 'tel' || type === 'number' || /\[0-9\]|\\d/.test(pattern);
     });
+    const hasOneTimeCodeAttr = inputs.some((el) =>
+      (el.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/).includes('one-time-code'),
+    );
     const otpSignal =
       numericSignal ||
+      hasOneTimeCodeAttr ||
       hasPositiveMarker(lowerCtx) ||
-      inputs.some((el) => hasPositiveMarker(getInputSignalText(el))) ||
-      first.getAttribute('autocomplete') === 'one-time-code';
+      inputs.some((el) => hasPositiveMarker(getInputSignalText(el)));
 
     if (!otpSignal) continue;
 
@@ -597,7 +722,7 @@ function findSegmentedGroups(allInputs: HTMLInputElement[]): {
       continue;
     }
 
-    const isPasswordGrid = (inputs[0]?.getAttribute('type') ?? 'text').toLowerCase() === 'password';
+    const isPasswordGrid = getInputAttrType(inputs[0]!) === 'password';
     if (isPasswordGrid && !isSegmentedPasswordGroupValid(inputs, lowerCtx)) {
       continue;
     }
@@ -645,24 +770,36 @@ function hasExplicitAuthenticatorTargetSignal(target: DetectedOtpTarget): boolea
 }
 
 export function detectOtpTargets(root: Document | ShadowRoot | Element = document): DetectedOtpTarget[] {
-  const allElements = collectAllElementsDeep(root);
-  const allInputs = allElements.filter(
-    (el): el is HTMLInputElement => el.tagName.toLowerCase() === 'input',
+  const allInputs = collectInputsDeep(root);
+  if (allInputs.length === 0) return [];
+
+  // Fast-path: filter by cheap attribute/property checks before calling getComputedStyle
+  const prefilteredInputs = allInputs.filter((input) => {
+    if (input.disabled || input.readOnly) return false;
+    if (input.type === 'hidden') return false;
+    if (input.getAttribute('aria-hidden') === 'true') return false;
+    return isSupportedCandidateType(getInputAttrType(input));
+  });
+  if (prefilteredInputs.length === 0) return [];
+
+  const visibilityCache = createVisibilityCache();
+  const visibleCandidates = prefilteredInputs.filter((input) =>
+    isElementVisibleOrOverlayOtp(input, visibilityCache),
   );
+  if (visibleCandidates.length === 0) return [];
 
-  const { targets, consumed } = findSegmentedGroups(allInputs);
+  const { targets, consumed } = findSegmentedGroups(allInputs, visibleCandidates, visibilityCache);
 
-  for (const input of allInputs) {
+  for (const input of visibleCandidates) {
     if (consumed.has(input)) continue;
-    if (!isElementVisibleOrOverlayOtp(input)) continue;
 
-    const score = scoreSingleInput(input);
+    const { score, contextText } = scoreSingleInput(input);
     if (score >= 70) {
       targets.push({
         kind: 'single',
         input,
         score,
-        contextText: extractContextText(input, 2000),
+        contextText,
       });
     }
   }

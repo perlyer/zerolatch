@@ -41,6 +41,7 @@ export function QrEnrollmentToast({
   const [doneMessage, setDoneMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const dismissTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
     if (spaces.length === 0) return;
@@ -63,7 +64,9 @@ export function QrEnrollmentToast({
   }, [onDismiss]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (dismissTimerRef.current !== null) {
         window.clearTimeout(dismissTimerRef.current);
         dismissTimerRef.current = null;
@@ -84,15 +87,19 @@ export function QrEnrollmentToast({
         },
         spaceId,
       );
+      if (!mountedRef.current) return;
       setDoneMessage(formatOtpCode(res.code));
       if (dismissTimerRef.current !== null) {
         window.clearTimeout(dismissTimerRef.current);
       }
       dismissTimerRef.current = window.setTimeout(onDismiss, 1400);
     } catch (err) {
+      if (!mountedRef.current) return;
       setErrorMsg(err instanceof Error ? err.message : t.common.unknownError);
     } finally {
-      setBusy(false);
+      if (mountedRef.current) {
+        setBusy(false);
+      }
     }
   };
 
@@ -110,24 +117,24 @@ export function QrEnrollmentToast({
       aria-label="ZeroLatch QR Enrollment"
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <div
             style={{
               backgroundColor: 'var(--zls-bg, var(--zl-bg))',
               borderColor: 'var(--zls-border, var(--zl-border))',
               color: 'var(--zls-accent, var(--zl-accent))',
             }}
-            className="flex h-7 w-7 items-center justify-center rounded-[8px] border"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border"
           >
             <QrCode className="h-4 w-4" strokeWidth={1.5} />
           </div>
-          <div>
-            <p className="text-[12px] font-semibold">
+          <div className="min-w-0">
+            <p className="truncate text-[12px] font-semibold">
               {isDuplicate ? t.widget.qrAlreadySaved : t.widget.qrFound}
             </p>
             <p
               style={{ color: 'var(--zls-text-muted, var(--zl-text-muted))' }}
-              className="text-[11px]"
+              className="truncate text-[11px]"
             >
               {isDuplicate
                 ? `${existingIssuer ?? issuer} · ${existingAccountName ?? accountName}`

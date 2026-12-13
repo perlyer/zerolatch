@@ -50,6 +50,38 @@ function isSameTarget(a: DetectedOtpTarget, b: DetectedOtpTarget): boolean {
   return getTargetAnchorEl(a) === getTargetAnchorEl(b);
 }
 
+const RELEVANT_DESCENDANT_SELECTOR =
+  'input, form, canvas, svg, img, a[href^="otpauth://"], code, pre, kbd';
+const RELEVANT_TAG_NAMES = new Set([
+  'INPUT',
+  'FORM',
+  'CANVAS',
+  'SVG',
+  'IMG',
+  'A',
+  'CODE',
+  'PRE',
+  'KBD',
+]);
+const IGNORED_INPUT_TYPES = new Set(['hidden', 'checkbox', 'radio', 'submit', 'button', 'reset']);
+const IGNORED_TAG_NAMES = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
+const MUTATION_QR_OR_SECRET_CUE_RE =
+  /(setup\s*key|secret\s*key|manual\s*entry|enter\s*(?:this|the)\s*(?:code|key|secret)|manual(?:ly)?\s*(?:enter|add|setup|key)|no\s*qr|can'?t\s*scan|totp|authenticator|two[-_\s]?factor|2fa|qr\s*code|mfa|scan\s*(?:the|this)?\s*(?:qr|code)|секрет(?:ный)?\s*(?:ключ|код)|ключ\s*настройки|код\s*настройки|нет\s*qr|не\s*можете\s*отсканировать|введите\s*(?:этот|данный)?\s*(?:код|ключ)|приложение\s*(?:totp|аутентификации)|(?:код|ключ)\s*вручную|двухфактор|аутентификатор|отсканируйте|qr[-\s]?код|\b[A-Z2-7]{4}(?:[\s-]?[A-Z2-7]{4}){3,}[A-Z2-7=]*\b)/i;
+
+function isSameQrToastState(
+  a: OverlayState['qrToast'] | undefined,
+  b: OverlayState['qrToast'] | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.draft.secretBase32 === b.draft.secretBase32 &&
+    a.isDuplicate === b.isDuplicate &&
+    a.vaultLocked === b.vaultLocked &&
+    a.language === b.language
+  );
+}
+
 interface OverlayState {
   autofill?: {
     target: DetectedOtpTarget;
@@ -183,7 +215,7 @@ export default defineContentScript({
     let lastUrl = window.location.href;
     let scanInFlight = false;
     let pendingManualScan = false;
-    let focusScanSeq = 0;
+    let autofillStateSeq = 0;
 
     const markTargetDismissed = (target: DetectedOtpTarget) => {
       dismissedAutofillTargets.add(getTargetAnchorEl(target));
@@ -327,6 +359,7 @@ export default defineContentScript({
           isSameTarget(primaryTarget, activeAutofill.target);
 
         let nextAutofill: OverlayState['autofill'];
+        const detectionSeq = ++autofillStateSeq;
         if (activeStillOpenSameTarget) {
           nextAutofill = activeAutofill;
         } else if (primaryTarget && (mode === 'manual' || !isTargetDismissed(primaryTarget))) {
@@ -335,8 +368,8 @@ export default defineContentScript({
           nextAutofill = undefined;
         }
 
-        // Render AutofillWidget immediately once GET_DOMAIN_CANDIDATES resolves
-        if (nextAutofill !== activeAutofill) {
+        // Render AutofillWidget immediately once GET_DOMAIN_CANDIDATES resolves (unless focusin superseded it)
+        if (detectionSeq === autofillStateSeq && nextAutofill !== activeAutofill) {
           await renderState({ ...currentState, autofill: nextAutofill });
         }
 
@@ -388,7 +421,9 @@ export default defineContentScript({
           // Ignore QR scan errors so autofill remains responsive
         }
 
-        await renderState({ ...currentState, qrToast: nextQrToast });
+        if (!isSameQrToastState(nextQrToast, currentState.qrToast)) {
+          await renderState({ ...currentState, qrToast: nextQrToast });
+        }
       } catch {
         // Ignore transient navigation/unload errors
       } finally {
@@ -415,6 +450,17 @@ export default defineContentScript({
     const onFocusIn = (e: FocusEvent) => {
       const targetEl = e.target;
       if (!(targetEl instanceof HTMLInputElement)) return;
+      if (targetEl.disabled || targetEl.readOnly) return;
+      if (targetEl.getAttribute('aria-hidden') === 'true') return;
+      const inputType = targetEl.type;
+      if (
+        inputType !== 'text' &&
+        inputType !== 'tel' &&
+        inputType !== 'number' &&
+        inputType !== 'password'
+      ) {
+        return;
+      }
       if (shadowUi?.shadowHost?.contains(targetEl)) return;
 
       if (lastUrl !== window.location.href) {
@@ -437,11 +483,11 @@ export default defineContentScript({
       // Focusing another OTP target clears prior target dismissals
       dismissedAutofillTargets = new WeakSet<Element>();
 
-      const seq = ++focusScanSeq;
+      const seq = ++autofillStateSeq;
       void (async () => {
         try {
           const nextAutofill = await buildAutofillState(matchedTarget, 'auto');
-          if (seq !== focusScanSeq) return;
+          if (seq !== autofillStateSeq) return;
           if (!getTargetAnchorEl(matchedTarget).isConnected) return;
           await renderState({ ...currentState, autofill: nextAutofill });
         } catch {
@@ -473,6 +519,61 @@ export default defineContentScript({
       return false;
     };
 
+    const hasRelevantMutation = (records: MutationRecord[]): boolean => {
+      if (lastUrl !== window.location.href) return true;
+      if (currentState.autofill && !currentState.autofill.anchorEl.isConnected) return true;
+
+      const host = shadowUi?.shadowHost ?? null;
+      for (let r = 0; r < records.length; r++) {
+        const record = records[r]!;
+        const target = record.target;
+        if (host && (target === host || host.contains(target))) continue;
+
+        for (let i = 0; i < record.addedNodes.length; i++) {
+          const node = record.addedNodes[i]!;
+          if (isZeroLatchNode(node)) continue;
+          if (node instanceof Element) {
+            const tag = node.tagName.toUpperCase();
+            if (IGNORED_TAG_NAMES.has(tag)) continue;
+            if (RELEVANT_TAG_NAMES.has(tag)) {
+              if (tag === 'INPUT' && IGNORED_INPUT_TYPES.has((node as HTMLInputElement).type)) {
+                continue;
+              }
+              if (tag === 'A' && !node.getAttribute('href')?.toLowerCase().startsWith('otpauth://')) {
+                if (node.querySelector(RELEVANT_DESCENDANT_SELECTOR) !== null) return true;
+                continue;
+              }
+              return true;
+            }
+            if (node.shadowRoot || tag.includes('-')) return true;
+            if (node.querySelector(RELEVANT_DESCENDANT_SELECTOR) !== null) return true;
+            if (target instanceof Element && target.closest('form, [role="dialog"]')) return true;
+            const text = node.textContent;
+            if (text && text.length >= 12 && MUTATION_QR_OR_SECRET_CUE_RE.test(text)) {
+              return true;
+            }
+          } else if (node.nodeType === Node.TEXT_NODE) {
+            if (target instanceof Element && target.closest('form, [role="dialog"]')) return true;
+            const text = node.textContent;
+            if (text && text.length >= 12 && MUTATION_QR_OR_SECRET_CUE_RE.test(text)) {
+              return true;
+            }
+          }
+        }
+
+        if (record.removedNodes.length > 0 && currentState.autofill) {
+          if (
+            target instanceof Element &&
+            currentState.autofill.anchorEl.closest('form, [role="dialog"]') ===
+              target.closest('form, [role="dialog"]')
+          ) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
     // Observe SPA transitions with 300ms debounce ONLY if origin is approved
     let observer: MutationObserver | null = null;
     try {
@@ -482,16 +583,7 @@ export default defineContentScript({
       if (approval.approved) {
         let debounceTimer: number | undefined;
         observer = new MutationObserver((records) => {
-          const host = shadowUi?.shadowHost ?? null;
-          const hasExternalMutation = records.some((record) => {
-            if (host && (record.target === host || host.contains(record.target))) return false;
-            const changedNodes = [
-              ...Array.from(record.addedNodes),
-              ...Array.from(record.removedNodes),
-            ];
-            return changedNodes.some((node) => !isZeroLatchNode(node));
-          });
-          if (!hasExternalMutation) return;
+          if (!hasRelevantMutation(records)) return;
 
           if (debounceTimer) window.clearTimeout(debounceTimer);
           debounceTimer = window.setTimeout(() => {

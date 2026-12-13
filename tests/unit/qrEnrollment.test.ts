@@ -183,4 +183,32 @@ describe('QR Enrollment Scanner', () => {
 
     decodeSvgSpy.mockRestore();
   });
+
+  it('bails out on normal pages without scanning span/div/p or calling getComputedStyle', async () => {
+    const styleSpy = vi.spyOn(window, 'getComputedStyle');
+    const qsaSpy = vi.spyOn(document.body, 'querySelectorAll');
+    const decodeImgSpy = vi.spyOn(qrScanner, 'decodeQrFromImageSource');
+    const decodeSvgSpy = vi.spyOn(qrScanner, 'decodeQrFromSvgElement');
+
+    document.body.innerHTML = `
+      <main>
+        <h1>User Dashboard</h1>
+        <p>Welcome back, here is your recent activity feed.</p>
+        <div><span>Item 1 with enough characters to pass length check</span></div>
+        <div><span>Another normal paragraph without any cues</span></div>
+      </main>
+    `;
+
+    const res = await scanPageForQrEnrollment(document);
+    expect(res).toBeNull();
+    expect(styleSpy).not.toHaveBeenCalled();
+    expect(qsaSpy).not.toHaveBeenCalledWith('span, div, p');
+    expect(decodeImgSpy).not.toHaveBeenCalled();
+    expect(decodeSvgSpy).not.toHaveBeenCalled();
+
+    styleSpy.mockRestore();
+    qsaSpy.mockRestore();
+    decodeImgSpy.mockRestore();
+    decodeSvgSpy.mockRestore();
+  });
 });

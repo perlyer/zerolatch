@@ -1,11 +1,18 @@
 import { isValidBase32, normalizeBase32 } from '../crypto/base32';
 import { parseOtpAuthUri } from '../otp/uri';
-import {
-  type QrCropRect,
-  decodeQrFromImageSource,
-  decodeQrFromImgElement,
-  decodeQrFromSvgElement,
-} from '../qr/scanner';
+import type { QrCropRect } from '../qr/scanner';
+
+let qrScannerModulePromise: Promise<typeof import('../qr/scanner')> | null = null;
+
+function loadQrScanner(): Promise<typeof import('../qr/scanner')> {
+  if (!qrScannerModulePromise) {
+    qrScannerModulePromise = import('../qr/scanner').catch((err) => {
+      qrScannerModulePromise = null;
+      throw err;
+    });
+  }
+  return qrScannerModulePromise;
+}
 import type { OtpEntryDraft } from '../types';
 import { extractEtldPlusOne } from './domainMatcher';
 
@@ -61,15 +68,32 @@ function attachCurrentDomain(draft: OtpEntryDraft, doc: Document): OtpEntryDraft
   return { ...draft, allowedDomains: Array.from(set) };
 }
 
-function isElementVisibleInViewport(el: Element, doc: Document, rect: DOMRect): boolean {
-  if (el.getAttribute('aria-hidden') === 'true') return false;
+function isElementVisibleInViewport(
+  el: Element,
+  doc: Document,
+  rect: DOMRect,
+  styleCache?: Map<Element, CSSStyleDeclaration>,
+): boolean {
   const view = doc.defaultView ?? (typeof window !== 'undefined' ? window : null);
+  const vw = view?.innerWidth || doc.documentElement?.clientWidth || 0;
+  const vh = view?.innerHeight || doc.documentElement?.clientHeight || 0;
+  if (vw > 0 && vh > 0) {
+    if (rect.right <= 0 || rect.bottom <= 0 || rect.left >= vw || rect.top >= vh) {
+      return false;
+    }
+  }
+
+  if (el.getAttribute('aria-hidden') === 'true') return false;
 
   if (view && typeof view.getComputedStyle === 'function') {
     let current: Element | null = el;
     while (current) {
       if (current.getAttribute('aria-hidden') === 'true') return false;
-      const style = view.getComputedStyle(current);
+      let style = styleCache?.get(current);
+      if (!style) {
+        style = view.getComputedStyle(current);
+        styleCache?.set(current, style);
+      }
       if (
         style.display === 'none' ||
         style.visibility === 'hidden' ||
@@ -78,15 +102,15 @@ function isElementVisibleInViewport(el: Element, doc: Document, rect: DOMRect): 
         return false;
       }
       if (current === doc.documentElement) break;
-      current = current.parentElement;
-    }
-  }
-
-  const vw = view?.innerWidth || doc.documentElement?.clientWidth || 0;
-  const vh = view?.innerHeight || doc.documentElement?.clientHeight || 0;
-  if (vw > 0 && vh > 0) {
-    if (rect.right <= 0 || rect.bottom <= 0 || rect.left >= vw || rect.top >= vh) {
-      return false;
+      const nextParent: Element | null = current.parentElement;
+      if (!nextParent) {
+        const rootNode = current.getRootNode?.();
+        if (typeof ShadowRoot !== 'undefined' && rootNode instanceof ShadowRoot) {
+          current = rootNode.host;
+          continue;
+        }
+      }
+      current = nextParent;
     }
   }
 
@@ -135,73 +159,106 @@ function collectManualContextText(el: Element): string {
   return parts.join(' ').slice(0, 900);
 }
 
-export function extractManualBase32Fallback(doc: Document = document): QrScanCandidate | null {
-  const pass1 = Array.from(
-    doc.querySelectorAll('code, pre, kbd, input[readonly], textarea[readonly]'),
-  );
-  const pass2 = Array.from(doc.querySelectorAll('span, div, p')).filter(
-    (el) => el.children.length === 0,
-  );
+function findManualBase32InElement(
+  el: Element,
+  doc: Document,
+  view: Window | null,
+  styleCache: Map<Element, CSSStyleDeclaration>,
+): QrScanCandidate | null {
+  const rawText =
+    el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+      ? el.value
+      : (el.textContent ?? '');
+  const trimmed = rawText.trim();
+  if (trimmed.length < 16 || trimmed.length > 400) return null;
+
+  // Pre-filter with Base32 regex before expensive ancestor text concatenation or getComputedStyle
+  BASE32_TOKEN_RE.lastIndex = 0;
+  if (!BASE32_TOKEN_RE.test(trimmed)) return null;
+
+  const contextText = collectManualContextText(el) || trimmed;
+  if (!MANUAL_SECRET_CUE_RE.test(contextText)) return null;
+
+  let isMonoOrCode = el.matches('code, pre, kbd, input, textarea');
+  if (!isMonoOrCode && view && typeof view.getComputedStyle === 'function') {
+    try {
+      let style = styleCache.get(el);
+      if (!style) {
+        style = view.getComputedStyle(el);
+        styleCache.set(el, style);
+      }
+      const fontFamily = style.fontFamily.toLowerCase();
+      isMonoOrCode = /mono|courier|consolas|menlo|fira/.test(fontFamily);
+    } catch {
+      // Ignore computed style failures in partial test DOMs
+    }
+  }
+
+  BASE32_TOKEN_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = BASE32_TOKEN_RE.exec(trimmed)) !== null) {
+    const rawToken = match[1];
+    if (!rawToken) continue;
+
+    const normalized = normalizeBase32(rawToken);
+    if (normalized.length < 16 || !isValidBase32(normalized)) continue;
+
+    // Reject plain English prose false positives
+    const isContiguousToken = !/\s/.test(rawToken) && normalized.length >= 16;
+    const hasBase32Digit = /[2-7]/.test(rawToken);
+    const isAllUppercaseMono =
+      isMonoOrCode && rawToken === rawToken.toUpperCase() && /[A-Z]/.test(rawToken);
+
+    if (!isContiguousToken && !hasBase32Digit && !isAllUppercaseMono) {
+      continue;
+    }
+
+    const issuer = inferIssuerFromDocument(doc);
+    return {
+      tier: 'manual-text',
+      draft: attachCurrentDomain(
+        {
+          issuer,
+          accountName: issuer,
+          secretBase32: normalized,
+          kind: 'totp',
+          algorithm: 'SHA1',
+          digits: 6,
+          period: 30,
+        },
+        doc,
+      ),
+      sourceElement: el,
+    };
+  }
+
+  return null;
+}
+
+export function extractManualBase32Fallback(
+  doc: Document = document,
+  styleCache: Map<Element, CSSStyleDeclaration> = new Map(),
+): QrScanCandidate | null {
   const view = doc.defaultView;
+  const pass1 = doc.querySelectorAll('code, pre, kbd, input[readonly], textarea[readonly]');
+  for (let i = 0; i < pass1.length; i++) {
+    const candidate = findManualBase32InElement(pass1[i]!, doc, view, styleCache);
+    if (candidate) return candidate;
+  }
 
-  for (const el of [...pass1, ...pass2]) {
-    const rawText =
-      el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
-        ? el.value
-        : (el.textContent ?? '');
-    const trimmed = rawText.trim();
-    if (trimmed.length < 16 || trimmed.length > 400) continue;
+  // Fast-path bailout: skip full `span, div, p` DOM scan when document has no 2FA/setup-key cues
+  const rootText = doc.body?.textContent ?? doc.documentElement?.textContent ?? '';
+  if (!MANUAL_SECRET_CUE_RE.test(rootText)) {
+    return null;
+  }
 
-    const contextText = collectManualContextText(el) || trimmed;
-    if (!MANUAL_SECRET_CUE_RE.test(contextText)) continue;
-
-    let isMonoOrCode = el.matches('code, pre, kbd, input, textarea');
-    if (!isMonoOrCode && view && typeof view.getComputedStyle === 'function') {
-      try {
-        const fontFamily = view.getComputedStyle(el).fontFamily.toLowerCase();
-        isMonoOrCode = /mono|courier|consolas|menlo|fira/.test(fontFamily);
-      } catch {
-        // Ignore computed style failures in partial test DOMs
-      }
-    }
-
-    BASE32_TOKEN_RE.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = BASE32_TOKEN_RE.exec(trimmed)) !== null) {
-      const rawToken = match[1];
-      if (!rawToken) continue;
-
-      const normalized = normalizeBase32(rawToken);
-      if (normalized.length < 16 || !isValidBase32(normalized)) continue;
-
-      // Reject plain English prose false positives
-      const isContiguousToken = !/\s/.test(rawToken) && normalized.length >= 16;
-      const hasBase32Digit = /[2-7]/.test(rawToken);
-      const isAllUppercaseMono =
-        isMonoOrCode && rawToken === rawToken.toUpperCase() && /[A-Z]/.test(rawToken);
-
-      if (!isContiguousToken && !hasBase32Digit && !isAllUppercaseMono) {
-        continue;
-      }
-
-      const issuer = inferIssuerFromDocument(doc);
-      return {
-        tier: 'manual-text',
-        draft: attachCurrentDomain(
-          {
-            issuer,
-            accountName: issuer,
-            secretBase32: normalized,
-            kind: 'totp',
-            algorithm: 'SHA1',
-            digits: 6,
-            period: 30,
-          },
-          doc,
-        ),
-        sourceElement: el,
-      };
-    }
+  const scope: ParentNode = doc.body ?? doc;
+  const pass2 = scope.querySelectorAll('span, div, p');
+  for (let i = 0; i < pass2.length; i++) {
+    const el = pass2[i]!;
+    if (el.children.length > 0) continue;
+    const candidate = findManualBase32InElement(el, doc, view, styleCache);
+    if (candidate) return candidate;
   }
 
   return null;
@@ -213,9 +270,11 @@ function pushCorsCandidate(
   doc: Document,
   rect: DOMRect,
   allowCorsScreenshot: boolean,
+  styleCache: Map<Element, CSSStyleDeclaration>,
 ): void {
   if (!allowCorsScreenshot) return;
-  if (!isElementVisibleInViewport(el, doc, rect) || !isNearQrOr2faCues(el)) return;
+  if (!isElementVisibleInViewport(el, doc, rect, styleCache) || !isNearQrOr2faCues(el)) return;
+  const dpr = doc.defaultView?.devicePixelRatio || (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
   acc.push({
     tier: 'cors-screenshot',
     rect: {
@@ -223,7 +282,7 @@ function pushCorsCandidate(
       top: rect.top,
       width: rect.width,
       height: rect.height,
-      devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+      devicePixelRatio: dpr,
     },
     sourceElement: el,
   });
@@ -241,6 +300,7 @@ export async function scanPageForQrEnrollment(
 ): Promise<QrScanCandidate | null> {
   const allowCorsScreenshot = options?.allowCorsScreenshot === true;
   const corsCandidates: QrScanCandidate[] = [];
+  const styleCache = new Map<Element, CSSStyleDeclaration>();
 
   // Tier 1a: direct otpauth:// link
   const otpLink = doc.querySelector<HTMLAnchorElement>('a[href^="otpauth://"]');
@@ -255,10 +315,13 @@ export async function scanPageForQrEnrollment(
   }
 
   // Tier 1b: <canvas>
-  for (const canvas of Array.from(doc.querySelectorAll('canvas'))) {
+  const canvases = doc.querySelectorAll('canvas');
+  for (let i = 0; i < canvases.length; i++) {
+    const canvas = canvases[i]!;
     const rect = canvas.getBoundingClientRect();
     if (!isSquareQrDimension(rect)) continue;
     try {
+      const { decodeQrFromImageSource } = await loadQrScanner();
       const decoded = await decodeQrFromImageSource(canvas);
       const uri = decoded.find((v) => v.toLowerCase().startsWith('otpauth://'));
       if (uri) {
@@ -271,15 +334,18 @@ export async function scanPageForQrEnrollment(
       }
     } catch {
       // Tainted canvas or CSP-blocked WASM falls back to background screenshot capture
-      pushCorsCandidate(corsCandidates, canvas, doc, rect, allowCorsScreenshot);
+      pushCorsCandidate(corsCandidates, canvas, doc, rect, allowCorsScreenshot, styleCache);
     }
   }
 
   // Tier 1c: <svg>
-  for (const svg of Array.from(doc.querySelectorAll('svg'))) {
+  const svgs = doc.querySelectorAll('svg');
+  for (let i = 0; i < svgs.length; i++) {
+    const svg = svgs[i]!;
     const rect = svg.getBoundingClientRect();
     if (!isSquareQrDimension(rect)) continue;
     try {
+      const { decodeQrFromSvgElement } = await loadQrScanner();
       const decoded = await decodeQrFromSvgElement(svg);
       const uri = decoded.find((v) => v.toLowerCase().startsWith('otpauth://'));
       if (uri) {
@@ -292,23 +358,29 @@ export async function scanPageForQrEnrollment(
       }
     } catch {
       // Decorative SVG or CSP-blocked WASM falls back to background screenshot capture when QR-cued
-      pushCorsCandidate(corsCandidates, svg, doc, rect, allowCorsScreenshot);
+      pushCorsCandidate(corsCandidates, svg, doc, rect, allowCorsScreenshot, styleCache);
     }
   }
 
   // Tier 1d & Tier 2: <img>
-  for (const img of Array.from(doc.querySelectorAll('img'))) {
+  const imgs = doc.querySelectorAll('img');
+  for (let i = 0; i < imgs.length; i++) {
+    const img = imgs[i]!;
     if (!img.complete || img.naturalWidth === 0) continue;
+    const rawSrc = img.currentSrc || img.src || '';
+    if (!rawSrc) continue;
     const rect = img.getBoundingClientRect();
     if (!isSquareQrDimension(rect)) continue;
 
+    const rawSrcLower = rawSrc.toLowerCase();
     const isInlineOrSameOrigin =
-      img.src.startsWith('data:') ||
-      img.src.startsWith('blob:') ||
-      isSameOriginUrl(img.src, doc);
+      rawSrcLower.startsWith('data:') ||
+      rawSrcLower.startsWith('blob:') ||
+      isSameOriginUrl(rawSrc, doc);
 
     if (isInlineOrSameOrigin) {
       try {
+        const { decodeQrFromImageSource, decodeQrFromImgElement } = await loadQrScanner();
         let decoded: string[] = [];
         try {
           decoded = await decodeQrFromImageSource(img);
@@ -317,8 +389,7 @@ export async function scanPageForQrEnrollment(
         }
         let uri = decoded.find((v) => v.toLowerCase().startsWith('otpauth://'));
         if (!uri) {
-          const srcLower = (img.currentSrc || img.src || '').toLowerCase();
-          if (srcLower.startsWith('data:') || /\.svg(?:$|\?)/i.test(srcLower)) {
+          if (rawSrcLower.startsWith('data:') || /\.svg(?:$|\?)/i.test(rawSrcLower)) {
             decoded = await decodeQrFromImgElement(img);
             uri = decoded.find((v) => v.toLowerCase().startsWith('otpauth://'));
           }
@@ -337,7 +408,7 @@ export async function scanPageForQrEnrollment(
       }
     }
 
-    pushCorsCandidate(corsCandidates, img, doc, rect, allowCorsScreenshot);
+    pushCorsCandidate(corsCandidates, img, doc, rect, allowCorsScreenshot, styleCache);
   }
 
   if (allowCorsScreenshot && corsCandidates.length > 0) {
@@ -345,5 +416,5 @@ export async function scanPageForQrEnrollment(
   }
 
   // Tier 3: manual Base32 secret fallback
-  return extractManualBase32Fallback(doc);
+  return extractManualBase32Fallback(doc, styleCache);
 }

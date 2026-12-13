@@ -77,4 +77,23 @@ describe('pageTheme', () => {
     document.body.innerHTML = '';
     document.body.style.backgroundColor = '';
   });
+
+  it('parses whitespace-padded rgb/rgba percentage alpha and caches getComputedStyle per element', () => {
+    expect(parseRgbLuminance('  rgba(12, 16, 22, 85%)  ')).toBeLessThan(0.1);
+    expect(parseRgbLuminance('rgb(255 255 255 / 10%)')).toBeNull();
+
+    document.body.style.backgroundColor = 'transparent';
+    document.documentElement.style.backgroundColor = 'transparent';
+    document.documentElement.style.colorScheme = 'dark';
+
+    const styleSpy = vi.spyOn(window, 'getComputedStyle');
+    expect(detectPageTheme(document)).toBe('dark');
+    const queried = styleSpy.mock.calls.map((c) => c[0]);
+    expect(new Set(queried).size).toBe(queried.length);
+
+    styleSpy.mockRestore();
+    document.body.style.backgroundColor = '';
+    document.documentElement.style.backgroundColor = '';
+    document.documentElement.style.colorScheme = '';
+  });
 });
