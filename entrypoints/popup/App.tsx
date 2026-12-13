@@ -1,25 +1,19 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
-  Check,
   Cloud,
-  Copy,
   Eye,
   EyeOff,
   Fingerprint,
   Lock,
-  Pencil,
   Plus,
-  QrCode,
   RefreshCw,
   ScanLine,
   Search,
   Settings,
-  Star,
-  Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BRAND } from '../../src/config/brand';
 import {
   doesEntryMatchPage,
@@ -33,12 +27,7 @@ import type {
   VaultSnapshotResponse,
   VaultStatusResponse,
 } from '../../src/core/messaging/protocol';
-import {
-  formatOtpCode,
-  generateHotp,
-  generateTotp,
-  getTotpWindowInfo,
-} from '../../src/core/otp/totp';
+import { getTotpWindowInfo } from '../../src/core/otp/totp';
 import { parseOtpAuthUri } from '../../src/core/otp/uri';
 import type {
   KdfProfileName,
@@ -47,14 +36,14 @@ import type {
   ZeroLatchSettings,
 } from '../../src/core/types';
 import { sendExtensionMessage } from '../../src/ui/client';
-import { CountdownRing } from '../../src/ui/components/CountdownRing';
 import { GitHubPill } from '../../src/ui/components/GitHubPill';
-import { IssuerMonogram } from '../../src/ui/components/IssuerMonogram';
 import { QrCodeModal } from '../../src/ui/components/QrCodeModal';
 import { Select } from '../../src/ui/components/Select';
 import { ZeroLatchLogo } from '../../src/ui/components/ZeroLatchLogo';
 import { useI18n } from '../../src/ui/useI18n';
 import { useTheme } from '../../src/ui/useTheme';
+import { useOtpCodes } from './clock';
+import { EntryRow } from './EntryRow';
 
 function evaluatePasswordStrength(pw: string): 0 | 1 | 2 | 3 {
   if (!pw) return 0;
@@ -81,7 +70,7 @@ function isValidVaultEnvelopeJson(raw: string): boolean {
   }
 }
 
-function AddEntryDialog({
+const AddEntryDialog = memo(function AddEntryDialog({
   open,
   onOpenChange,
   spaces,
@@ -161,9 +150,15 @@ function AddEntryDialog({
 
     setSaving(true);
     try {
-      let draft: OtpEntryDraft;
+      let draft: OtpEntryDraft | null = null;
       if (uriInput.trim().toLowerCase().startsWith('otpauth://')) {
-        draft = parseOtpAuthUri(uriInput.trim());
+        try {
+          draft = parseOtpAuthUri(uriInput.trim());
+        } catch {
+          draft = null;
+        }
+      }
+      if (draft) {
         draft.issuer = issuer.trim() || draft.issuer;
         draft.accountName = accountName.trim() || draft.accountName;
         draft.secretBase32 = normSecret;
@@ -227,19 +222,20 @@ function AddEntryDialog({
     .filter(Boolean);
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
       <Dialog.Portal>
         <Dialog.Overlay className="zl-overlay-in fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="zl-dialog-in fixed top-1/2 left-1/2 z-50 w-[354px] -translate-x-1/2 -translate-y-1/2 rounded-[12px] border border-[var(--zl-border)] bg-[var(--zl-surface)] p-4 text-[var(--zl-text)] shadow-2xl"
+          className="zl-dialog-in fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-24px)] w-[354px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[12px] border border-[var(--zl-border)] bg-[var(--zl-surface)] p-4 text-[var(--zl-text)] shadow-2xl"
         >
           <div className="flex items-center justify-between">
             <Dialog.Title className="text-sm font-semibold">{t.popup.addDialogTitle}</Dialog.Title>
             <Dialog.Close asChild>
               <button
                 type="button"
-                className="rounded-[8px] p-1 text-[var(--zl-text-muted)] hover:bg-[var(--zl-surface-hover)] hover:text-[var(--zl-text)]"
+                disabled={saving}
+                className="rounded-[8px] p-1 text-[var(--zl-text-muted)] hover:bg-[var(--zl-surface-hover)] hover:text-[var(--zl-text)] disabled:opacity-50"
                 aria-label={t.common.close}
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
@@ -386,9 +382,9 @@ function AddEntryDialog({
       </Dialog.Portal>
     </Dialog.Root>
   );
-}
+});
 
-function EditEntryDialog({
+const EditEntryDialog = memo(function EditEntryDialog({
   entry,
   onClose,
   spaces,
@@ -415,10 +411,12 @@ function EditEntryDialog({
       setIssuer(entry.issuer);
       setAccountName(entry.accountName);
       setDomains(entry.allowedDomains.join(', '));
-      setSpaceId(entry.spaceId);
+      setSpaceId(
+        spaces.some((s) => s.id === entry.spaceId) ? entry.spaceId : (spaces[0]?.id ?? entry.spaceId),
+      );
       setError(null);
     }
-  }, [entry]);
+  }, [entry, spaces]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -455,14 +453,15 @@ function EditEntryDialog({
         <Dialog.Overlay className="zl-overlay-in fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="zl-dialog-in fixed top-1/2 left-1/2 z-50 w-[354px] -translate-x-1/2 -translate-y-1/2 rounded-[12px] border border-[var(--zl-border)] bg-[var(--zl-surface)] p-4 text-[var(--zl-text)] shadow-2xl"
+          className="zl-dialog-in fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-24px)] w-[354px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[12px] border border-[var(--zl-border)] bg-[var(--zl-surface)] p-4 text-[var(--zl-text)] shadow-2xl"
         >
           <div className="flex items-center justify-between">
             <Dialog.Title className="text-sm font-semibold">{t.popup.editDialogTitle}</Dialog.Title>
             <Dialog.Close asChild>
               <button
                 type="button"
-                className="rounded-[8px] p-1 text-[var(--zl-text-muted)] hover:bg-[var(--zl-surface-hover)] hover:text-[var(--zl-text)]"
+                disabled={saving}
+                className="rounded-[8px] p-1 text-[var(--zl-text-muted)] hover:bg-[var(--zl-surface-hover)] hover:text-[var(--zl-text)] disabled:opacity-50"
                 aria-label={t.common.close}
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
@@ -571,9 +570,9 @@ function EditEntryDialog({
       </Dialog.Portal>
     </Dialog.Root>
   );
-}
+});
 
-function DeleteConfirmDialog({
+const DeleteConfirmDialog = memo(function DeleteConfirmDialog({
   entry,
   onClose,
   t,
@@ -621,7 +620,7 @@ function DeleteConfirmDialog({
         <Dialog.Overlay className="zl-overlay-in fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="zl-dialog-in fixed top-1/2 left-1/2 z-50 w-[332px] -translate-x-1/2 -translate-y-1/2 rounded-[12px] border border-[var(--zl-border)] bg-[var(--zl-surface)] p-4 text-[var(--zl-text)] shadow-2xl"
+          className="zl-dialog-in fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-24px)] w-[332px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[12px] border border-[var(--zl-border)] bg-[var(--zl-surface)] p-4 text-[var(--zl-text)] shadow-2xl"
         >
           <div className="flex items-start justify-between gap-2">
             <Dialog.Title className="text-sm font-semibold">
@@ -681,7 +680,7 @@ function DeleteConfirmDialog({
       </Dialog.Portal>
     </Dialog.Root>
   );
-}
+});
 
 export default function App() {
   const [status, setStatus] = useState<VaultStatusResponse | null>(null);
@@ -706,8 +705,6 @@ export default function App() {
   const [selectedSpaceId, setSelectedSpaceId] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [codesById, setCodesById] = useState<Record<string, string>>({});
-  const [nextCodesById, setNextCodesById] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [qrEntry, setQrEntry] = useState<OtpEntry | null>(null);
   const [editEntry, setEditEntry] = useState<OtpEntry | null>(null);
@@ -716,16 +713,22 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const [hotpBusyId, setHotpBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const copiedTimerRef = useRef<number | undefined>(undefined);
   const clipboardTimerRef = useRef<number | undefined>(undefined);
   const autoScannedRef = useRef(false);
+  const selectionSourceRef = useRef<'keyboard' | 'mouse'>('mouse');
+  const rowRefs = useRef<Array<HTMLDivElement | null>>([]);
 
   useTheme(settings?.theme ?? 'system');
   const { t } = useI18n(settings?.language ?? 'auto');
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const handleCloseQr = useCallback(() => setQrEntry(null), []);
+  const handleCloseEdit = useCallback(() => setEditEntry(null), []);
+  const handleCloseDelete = useCallback(() => setDeleteEntry(null), []);
 
   const refreshState = useCallback(async () => {
     try {
@@ -742,16 +745,31 @@ export default function App() {
       setSettings(cfg);
       setSnapshot(snap);
     } catch (err) {
-      setLoadError(err instanceof Error ? translateError(t, err) : t.common.connectionFailed);
+      const dict = tRef.current;
+      setLoadError(err instanceof Error ? translateError(dict, err) : dict.common.connectionFailed);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
+    let cancelled = false;
     void refreshState();
-    chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
-      if (tab?.url) setActiveTabUrl(tab.url);
-    });
+    chrome.tabs
+      .query({ active: true, currentWindow: true })
+      .then(([tab]) => {
+        if (!cancelled && tab?.url) setActiveTabUrl(tab.url);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [refreshState]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== undefined) window.clearTimeout(copiedTimerRef.current);
+      if (clipboardTimerRef.current !== undefined) window.clearTimeout(clipboardTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) return;
@@ -781,16 +799,28 @@ export default function App() {
     void sendExtensionMessage({ type: 'TRIGGER_ACTIVE_TAB_SCAN' }).catch(() => undefined);
   }, [snapshot, activeTabUrl]);
 
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 250);
-    return () => window.clearInterval(id);
-  }, []);
+  const unlockedEntries = useMemo(
+    () => (snapshot ? snapshot.payload.entries.filter((e) => !e.deletedAt) : []),
+    [snapshot],
+  );
+
+  const matchedIds = useMemo(() => {
+    const matched = new Set<string>();
+    if (!activeTabUrl) return matched;
+    for (const entry of unlockedEntries) {
+      if (doesEntryMatchPage(activeTabUrl, entry)) {
+        matched.add(entry.id);
+      }
+    }
+    return matched;
+  }, [unlockedEntries, activeTabUrl]);
 
   const activeEntries = useMemo(() => {
     if (!snapshot) return [];
-    const list = snapshot.payload.entries.filter((e) => !e.deletedAt);
     const bySpace =
-      selectedSpaceId === 'all' ? list : list.filter((e) => e.spaceId === selectedSpaceId);
+      selectedSpaceId === 'all'
+        ? unlockedEntries
+        : unlockedEntries.filter((e) => e.spaceId === selectedSpaceId);
 
     const q = search.trim().toLowerCase();
     const filtered = q
@@ -803,104 +833,112 @@ export default function App() {
       : bySpace;
 
     return [...filtered].sort((a, b) => {
-      const aMatch = activeTabUrl ? doesEntryMatchPage(activeTabUrl, a) : false;
-      const bMatch = activeTabUrl ? doesEntryMatchPage(activeTabUrl, b) : false;
+      const aMatch = matchedIds.has(a.id);
+      const bMatch = matchedIds.has(b.id);
       if (aMatch !== bMatch) return aMatch ? -1 : 1;
       if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
       return a.issuer.localeCompare(b.issuer);
     });
-  }, [snapshot, selectedSpaceId, search, activeTabUrl]);
+  }, [snapshot, unlockedEntries, selectedSpaceId, search, matchedIds]);
+
+  const { codesById, nextCodesById } = useOtpCodes(unlockedEntries, Boolean(snapshot));
+  const codesRef = useRef(codesById);
+  codesRef.current = codesById;
+  const nextCodesRef = useRef(nextCodesById);
+  nextCodesRef.current = nextCodesById;
+  const clipboardClearSeconds = settings?.clipboardClearSeconds ?? 30;
 
   useEffect(() => {
     setSelectedIndex((prev) =>
       activeEntries.length === 0 ? 0 : Math.min(prev, activeEntries.length - 1),
     );
+    rowRefs.current.length = activeEntries.length;
   }, [activeEntries.length]);
 
-  const windowKey = Math.floor(nowMs / 1000);
   useEffect(() => {
-    if (!snapshot) return;
-    let cancelled = false;
-    const entries = snapshot.payload.entries.filter((e) => !e.deletedAt);
+    if (selectionSourceRef.current === 'keyboard') {
+      rowRefs.current[selectedIndex]?.scrollIntoView({ block: 'nearest' });
+      selectionSourceRef.current = 'mouse';
+    }
+  }, [selectedIndex]);
 
-    Promise.all(
-      entries.map(async (entry) => {
-        if (entry.kind === 'hotp') {
-          const code = await generateHotp(entry.secretBase32, entry.counter ?? 0, {
-            algorithm: entry.algorithm,
-            digits: entry.digits,
-            kind: 'hotp',
-          });
-          return [entry.id, code, code] as const;
-        }
-        const opts = {
-          algorithm: entry.algorithm,
-          digits: entry.digits,
-          period: entry.period,
-          kind: entry.kind,
-        };
-        const [code, nextCode] = await Promise.all([
-          generateTotp(entry.secretBase32, opts, nowMs),
-          generateTotp(entry.secretBase32, opts, nowMs + entry.period * 1000),
-        ]);
-        return [entry.id, code, nextCode] as const;
-      }),
-    )
-      .then((triples) => {
-        if (!cancelled) {
-          setCodesById(Object.fromEntries(triples.map(([id, c]) => [id, c])));
-          setNextCodesById(Object.fromEntries(triples.map(([id, _c, nc]) => [id, nc])));
-        }
-      })
-      .catch(() => undefined);
+  const registerRowRef = useCallback((index: number, el: HTMLDivElement | null) => {
+    rowRefs.current[index] = el;
+  }, []);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [snapshot, windowKey]);
+  const handleSelectIndexFromMouse = useCallback((index: number) => {
+    selectionSourceRef.current = 'mouse';
+    setSelectedIndex(index);
+  }, []);
 
   const copyCodeSafely = useCallback(
     async (entry: OtpEntry) => {
-      const win = getTotpWindowInfo(entry.period, nowMs);
+      const now = Date.now();
+      const win = getTotpWindowInfo(entry.period, now);
       const code =
         entry.kind !== 'hotp' && win.shouldUseNextWindow
-          ? (nextCodesById[entry.id] ?? codesById[entry.id])
-          : codesById[entry.id];
+          ? (nextCodesRef.current[entry.id] ?? codesRef.current[entry.id])
+          : codesRef.current[entry.id];
       if (!code) return;
-      await navigator.clipboard.writeText(code);
-      setCopiedId(entry.id);
-      window.setTimeout(() => setCopiedId((cur) => (cur === entry.id ? null : cur)), 1600);
+      try {
+        await navigator.clipboard.writeText(code);
+        setActionError(null);
+        setCopiedId(entry.id);
+        if (copiedTimerRef.current !== undefined) window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = window.setTimeout(() => {
+          copiedTimerRef.current = undefined;
+          setCopiedId((cur) => (cur === entry.id ? null : cur));
+        }, 1600);
 
-      if (clipboardTimerRef.current) window.clearTimeout(clipboardTimerRef.current);
-      const clearMs = (settings?.clipboardClearSeconds ?? 30) * 1000;
-      if (clearMs > 0) {
-        clipboardTimerRef.current = window.setTimeout(() => {
-          void navigator.clipboard
-            .readText()
-            .then((currentClip) => {
-              if (currentClip === code) {
-                return navigator.clipboard.writeText('');
-              }
-            })
-            .catch(() => undefined);
-        }, clearMs);
+        if (clipboardTimerRef.current !== undefined) window.clearTimeout(clipboardTimerRef.current);
+        const clearMs = clipboardClearSeconds * 1000;
+        if (clearMs > 0) {
+          clipboardTimerRef.current = window.setTimeout(() => {
+            clipboardTimerRef.current = undefined;
+            void navigator.clipboard
+              .readText()
+              .then((currentClip) => {
+                if (currentClip === code) {
+                  return navigator.clipboard.writeText('');
+                }
+              })
+              .catch(() => undefined);
+          }, clearMs);
+        }
+      } catch (err) {
+        setActionError(translateError(tRef.current, err));
       }
     },
-    [codesById, nextCodesById, nowMs, settings?.clipboardClearSeconds],
+    [clipboardClearSeconds],
+  );
+
+  const handleCopyEntry = useCallback(
+    (entry: OtpEntry) => {
+      void copyCodeSafely(entry);
+    },
+    [copyCodeSafely],
   );
 
   useEffect(() => {
     if (!snapshot || addOpen || qrEntry || editEntry || deleteEntry) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (activeEntries.length === 0) return;
       const activeEl = document.activeElement;
+      if (e.key === 'Escape' && activeEl === searchInputRef.current && search) {
+        e.preventDefault();
+        setSearch('');
+        setSelectedIndex(0);
+        return;
+      }
+      if (activeEntries.length === 0) return;
       const isNavFocus = activeEl === document.body || activeEl === searchInputRef.current;
 
       if (e.key === 'ArrowDown' && isNavFocus) {
         e.preventDefault();
+        selectionSourceRef.current = 'keyboard';
         setSelectedIndex((prev) => (prev + 1) % activeEntries.length);
       } else if (e.key === 'ArrowUp' && isNavFocus) {
         e.preventDefault();
+        selectionSourceRef.current = 'keyboard';
         setSelectedIndex((prev) => (prev - 1 + activeEntries.length) % activeEntries.length);
       } else if (e.key === 'Enter' && isNavFocus) {
         const entry = activeEntries[selectedIndex];
@@ -926,6 +964,7 @@ export default function App() {
     deleteEntry,
     activeEntries,
     selectedIndex,
+    search,
     copyCodeSafely,
   ]);
 
@@ -1054,18 +1093,28 @@ export default function App() {
     }
   };
 
-  const toggleFavorite = async (entry: OtpEntry) => {
-    try {
-      setActionError(null);
-      await sendExtensionMessage({
-        type: 'UPDATE_ENTRY',
-        entry: { ...entry, favorite: !entry.favorite },
-      });
-      await refreshState();
-    } catch (err) {
-      setActionError(translateError(t, err));
-    }
-  };
+  const toggleFavorite = useCallback(
+    async (entry: OtpEntry) => {
+      try {
+        setActionError(null);
+        await sendExtensionMessage({
+          type: 'UPDATE_ENTRY',
+          entry: { ...entry, favorite: !entry.favorite },
+        });
+        await refreshState();
+      } catch (err) {
+        setActionError(translateError(tRef.current, err));
+      }
+    },
+    [refreshState],
+  );
+
+  const handleToggleFavorite = useCallback(
+    (entry: OtpEntry) => {
+      void toggleFavorite(entry);
+    },
+    [toggleFavorite],
+  );
 
   const handleSyncNow = async () => {
     if (syncing) return;
@@ -1081,19 +1130,57 @@ export default function App() {
     }
   };
 
-  const handleNextHotp = async (entryId: string) => {
-    if (hotpBusyId) return;
-    setHotpBusyId(entryId);
-    setActionError(null);
+  const hotpBusyRef = useRef<string | null>(null);
+  hotpBusyRef.current = hotpBusyId;
+
+  const handleNextHotp = useCallback(
+    async (entryId: string) => {
+      if (hotpBusyRef.current) return;
+      setHotpBusyId(entryId);
+      setActionError(null);
+      try {
+        await sendExtensionMessage({ type: 'GENERATE_CODE_FOR_ENTRY', entryId });
+        await refreshState();
+      } catch (err) {
+        setActionError(translateError(tRef.current, err));
+      } finally {
+        setHotpBusyId(null);
+      }
+    },
+    [refreshState],
+  );
+
+  const handleTriggerNextHotp = useCallback(
+    (entryId: string) => {
+      void handleNextHotp(entryId);
+    },
+    [handleNextHotp],
+  );
+
+  const handleLockVault = useCallback(async () => {
     try {
-      await sendExtensionMessage({ type: 'GENERATE_CODE_FOR_ENTRY', entryId });
+      setActionError(null);
+      await sendExtensionMessage({ type: 'LOCK_VAULT' });
       await refreshState();
     } catch (err) {
-      setActionError(translateError(t, err));
-    } finally {
-      setHotpBusyId(null);
+      setActionError(translateError(tRef.current, err));
     }
-  };
+  }, [refreshState]);
+
+  const activeSpaces = useMemo(
+    () => (snapshot ? snapshot.payload.spaces.filter((s) => !s.deletedAt) : []),
+    [snapshot],
+  );
+
+  const spacesById = useMemo(
+    () => new Map(activeSpaces.map((s) => [s.id, s])),
+    [activeSpaces],
+  );
+
+  const activeTabDomain = useMemo(
+    () => (activeTabUrl ? extractEtldPlusOne(activeTabUrl) : null),
+    [activeTabUrl],
+  );
 
   const openOptions = () => {
     void chrome.runtime.openOptionsPage();
@@ -1449,9 +1536,6 @@ export default function App() {
     );
   }
 
-  const activeSpaces = snapshot.payload.spaces.filter((s) => !s.deletedAt);
-  const spacesById = new Map(activeSpaces.map((s) => [s.id, s]));
-  const activeTabDomain = activeTabUrl ? extractEtldPlusOne(activeTabUrl) : null;
   const privacyBlur = settings?.privacyBlur ?? false;
 
   return (
@@ -1507,6 +1591,8 @@ export default function App() {
                 : 'text-[var(--zl-text-muted)] hover:text-[var(--zl-text)]'
             }`}
             title={privacyBlur ? t.popup.privacyBlurOff : t.popup.privacyBlurOn}
+            aria-label={privacyBlur ? t.popup.privacyBlurOff : t.popup.privacyBlurOn}
+            aria-pressed={privacyBlur}
           >
             {privacyBlur ? (
               <EyeOff className="h-4 w-4" strokeWidth={1.5} />
@@ -1519,14 +1605,16 @@ export default function App() {
             onClick={() => setAddOpen(true)}
             className="rounded-[8px] p-1.5 text-[var(--zl-text-muted)] transition hover:bg-[var(--zl-surface-hover)] hover:text-[var(--zl-text)] active:scale-95"
             title={t.common.add}
+            aria-label={t.common.add}
           >
             <Plus className="h-4 w-4" strokeWidth={1.5} />
           </button>
           <button
             type="button"
-            onClick={() => void sendExtensionMessage({ type: 'LOCK_VAULT' }).then(refreshState)}
+            onClick={() => void handleLockVault()}
             className="rounded-[8px] p-1.5 text-[var(--zl-text-muted)] transition hover:bg-[var(--zl-surface-hover)] hover:text-[var(--zl-warning)] active:scale-95"
             title={t.common.lock}
+            aria-label={t.common.lock}
           >
             <Lock className="h-4 w-4" strokeWidth={1.5} />
           </button>
@@ -1535,6 +1623,7 @@ export default function App() {
             onClick={openOptions}
             className="rounded-[8px] p-1.5 text-[var(--zl-text-muted)] transition hover:bg-[var(--zl-surface-hover)] hover:text-[var(--zl-text)] active:scale-95"
             title={t.common.settings}
+            aria-label={t.common.settings}
           >
             <Settings className="h-4 w-4" strokeWidth={1.5} />
           </button>
@@ -1567,6 +1656,7 @@ export default function App() {
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           <button
             type="button"
+            aria-pressed={selectedSpaceId === 'all'}
             onClick={() => {
               setSelectedSpaceId('all');
               setSelectedIndex(0);
@@ -1583,6 +1673,7 @@ export default function App() {
             <button
               key={sp.id}
               type="button"
+              aria-pressed={selectedSpaceId === sp.id}
               onClick={() => {
                 setSelectedSpaceId(sp.id);
                 setSelectedIndex(0);
@@ -1665,188 +1756,31 @@ export default function App() {
             </div>
           </div>
         ) : (
-          <div className="flex flex-col gap-1.5">
-            {activeEntries.map((entry, idx) => {
-              const code = codesById[entry.id] ?? '------';
-              const nextCode = nextCodesById[entry.id];
-              const win = getTotpWindowInfo(entry.period, nowMs);
-              const isSiteMatch = activeTabUrl ? doesEntryMatchPage(activeTabUrl, entry) : false;
-              const space = spacesById.get(entry.spaceId);
-              const isSelected = idx === selectedIndex;
-
-              return (
-                <div
-                  key={entry.id}
-                  onMouseEnter={() => setSelectedIndex(idx)}
-                  onClick={() => void copyCodeSafely(entry)}
-                  style={{
-                    animationDelay: `${Math.min(idx, 8) * 20}ms`,
-                    ...(isSelected
-                      ? {
-                          borderColor: 'var(--zl-accent)',
-                          boxShadow: '0 0 0 1px var(--zl-accent-glow)',
-                        }
-                      : undefined),
-                  }}
-                  className="zl-fade-up group flex cursor-pointer items-center justify-between rounded-[12px] border border-[var(--zl-border)] bg-[var(--zl-surface)] px-3 py-2.5 transition duration-150 hover:bg-[var(--zl-surface-hover)] active:scale-[0.99]"
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5 pr-2">
-                    <IssuerMonogram issuer={entry.issuer} size={34} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-semibold text-[var(--zl-text)]">
-                          {entry.issuer}
-                        </span>
-                        {isSiteMatch && (
-                          <span
-                            style={{
-                              backgroundColor: 'var(--zl-success-bg)',
-                              borderColor: 'var(--zl-success-border)',
-                              color: 'var(--zl-success)',
-                            }}
-                            className="shrink-0 whitespace-nowrap rounded-[6px] border px-1.5 py-0.5 text-[9px] font-semibold"
-                          >
-                            {t.popup.siteBadge}
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void toggleFavorite(entry);
-                          }}
-                          className={`shrink-0 transition ${
-                            entry.favorite
-                              ? 'opacity-100'
-                              : 'opacity-0 group-hover:opacity-60 group-focus-within:opacity-60 focus:opacity-100 hover:!opacity-100'
-                          }`}
-                          title={t.popup.favoriteToggle}
-                        >
-                          <Star
-                            className={`h-3 w-3 transition-transform ${
-                              entry.favorite
-                                ? 'zl-pop fill-amber-400 text-amber-400'
-                                : 'text-[var(--zl-text-muted)]'
-                            }`}
-                            strokeWidth={1.5}
-                          />
-                        </button>
-                      </div>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[var(--zl-text-muted)]">
-                        {space && (
-                          <span
-                            className="h-1.5 w-1.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: space.colorTag }}
-                          />
-                        )}
-                        <span className="truncate">{entry.accountName}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <div className="flex flex-col items-end">
-                      <span
-                        key={code}
-                        className={`zl-tabular zl-code-flip whitespace-nowrap text-sm font-bold tracking-wider text-[var(--zl-text)] transition ${
-                          privacyBlur ? 'blur-[5px] group-hover:blur-none' : ''
-                        }`}
-                      >
-                        {formatOtpCode(code)}
-                      </span>
-                      {entry.kind !== 'hotp' && win.remainingSeconds <= 5 && nextCode && (
-                        <span
-                          className={`zl-tabular text-[10px] text-[var(--zl-warning)] transition ${
-                            privacyBlur ? 'blur-[3px] group-hover:blur-none' : ''
-                          }`}
-                        >
-                          → {formatOtpCode(nextCode)}
-                        </span>
-                      )}
-                    </div>
-
-                    {entry.kind !== 'hotp' ? (
-                      <CountdownRing
-                        remainingSeconds={win.remainingSeconds}
-                        period={entry.period}
-                        progress={win.progress}
-                        size={28}
-                        title={t.common.refreshIn
-                          .replace('{seconds}', String(win.remainingSeconds))
-                          .replace('{period}', String(entry.period))}
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={hotpBusyId === entry.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleNextHotp(entry.id);
-                        }}
-                        className="rounded-[6px] p-1 text-[var(--zl-text-muted)] transition hover:bg-[var(--zl-bg)] hover:text-[var(--zl-accent)] disabled:opacity-50"
-                        title={t.popup.hotpNextCode}
-                        aria-label={t.popup.hotpNextCode}
-                      >
-                        <RefreshCw
-                          className={`h-3.5 w-3.5 ${hotpBusyId === entry.id ? 'animate-spin' : ''}`}
-                          strokeWidth={1.5}
-                        />
-                      </button>
-                    )}
-
-                    <div
-                      className="flex items-center gap-0.5"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setEditEntry(entry)}
-                        className="inline-flex rounded-[6px] p-1 text-[var(--zl-text-muted)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 hover:bg-[var(--zl-bg)] hover:text-[var(--zl-text)]"
-                        title={t.common.edit}
-                        aria-label={t.common.edit}
-                      >
-                        <Pencil className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteEntry(entry)}
-                        className="inline-flex rounded-[6px] p-1 text-[var(--zl-text-muted)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 hover:bg-[var(--zl-danger-bg)] hover:text-[var(--zl-danger)]"
-                        title={t.common.delete}
-                        aria-label={t.common.delete}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void copyCodeSafely(entry)}
-                        className="rounded-[6px] p-1 text-[var(--zl-text-muted)] hover:bg-[var(--zl-bg)] hover:text-[var(--zl-text)]"
-                        title={t.popup.copyCode}
-                        aria-label={t.popup.copyCode}
-                      >
-                        {copiedId === entry.id ? (
-                          <Check
-                            className="zl-pop h-3.5 w-3.5"
-                            style={{ color: 'var(--zl-success)' }}
-                            strokeWidth={1.75}
-                          />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setQrEntry(entry)}
-                        className="rounded-[6px] p-1 text-[var(--zl-text-muted)] hover:bg-[var(--zl-bg)] hover:text-[var(--zl-accent)]"
-                        title={t.popup.showQr}
-                        aria-label={t.popup.showQr}
-                      >
-                        <QrCode className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+          <div className="flex flex-col gap-1.5" role="listbox" aria-label={t.popup.searchPlaceholder}>
+            {activeEntries.map((entry, idx) => (
+              <EntryRow
+                key={entry.id}
+                entry={entry}
+                index={idx}
+                code={codesById[entry.id] ?? '------'}
+                nextCode={nextCodesById[entry.id]}
+                isSiteMatch={matchedIds.has(entry.id)}
+                spaceColorTag={spacesById.get(entry.spaceId)?.colorTag}
+                isSelected={idx === selectedIndex}
+                isCopied={copiedId === entry.id}
+                isHotpBusy={hotpBusyId === entry.id}
+                privacyBlur={privacyBlur}
+                t={t}
+                onSelectIndex={handleSelectIndexFromMouse}
+                onCopy={handleCopyEntry}
+                onToggleFavorite={handleToggleFavorite}
+                onEdit={setEditEntry}
+                onDelete={setDeleteEntry}
+                onShowQr={setQrEntry}
+                onNextHotp={handleTriggerNextHotp}
+                registerRowRef={registerRowRef}
+              />
+            ))}
           </div>
         )}
       </main>
@@ -1862,7 +1796,7 @@ export default function App() {
 
       <EditEntryDialog
         entry={editEntry}
-        onClose={() => setEditEntry(null)}
+        onClose={handleCloseEdit}
         spaces={activeSpaces}
         activeTabDomain={activeTabDomain}
         t={t}
@@ -1871,7 +1805,7 @@ export default function App() {
 
       <DeleteConfirmDialog
         entry={deleteEntry}
-        onClose={() => setDeleteEntry(null)}
+        onClose={handleCloseDelete}
         t={t}
         onDeleted={refreshState}
       />

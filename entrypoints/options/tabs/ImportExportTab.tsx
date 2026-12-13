@@ -67,6 +67,8 @@ export function ImportExportTab({
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimerRef = useRef<number | null>(null);
+  const scanningFrameRef = useRef(false);
+  const revokeTimersRef = useRef<number[]>([]);
   const previewRef = useRef<DeduplicationSummary | null>(preview);
   previewRef.current = preview;
 
@@ -81,12 +83,31 @@ export function ImportExportTab({
       window.clearInterval(scanTimerRef.current);
       scanTimerRef.current = null;
     }
+    scanningFrameRef.current = false;
     streamRef.current?.getTracks().forEach((tr) => tr.stop());
     streamRef.current = null;
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
     setCameraActive(false);
   }, []);
 
-  useEffect(() => () => stopCamera(), [stopCamera]);
+  useEffect(() => {
+    if (!cameraActive || !videoRef.current || !streamRef.current) return;
+    videoRef.current.srcObject = streamRef.current;
+    void videoRef.current.play().catch(() => undefined);
+  }, [cameraActive]);
+
+  useEffect(() => {
+    const revokeTimers = revokeTimersRef.current;
+    return () => {
+      stopCamera();
+      for (const timer of revokeTimers) {
+        window.clearTimeout(timer);
+      }
+      revokeTimers.length = 0;
+    };
+  }, [stopCamera]);
 
   const updatePreviewFromDrafts = useCallback(
     (drafts: OtpEntryDraft[]) => {
@@ -125,6 +146,7 @@ export function ImportExportTab({
 
   const handleQrImageFiles = async (files: File[]) => {
     if (files.length === 0 || busy) return;
+    setPendingFileContent(null);
     setBusy(true);
     try {
       for (const file of files) {
@@ -150,18 +172,14 @@ export function ImportExportTab({
       });
       streamRef.current = stream;
       setCameraActive(true);
-      window.setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          void videoRef.current.play();
-        }
-      }, 60);
 
       scanTimerRef.current = window.setInterval(async () => {
         if (!videoRef.current || !streamRef.current) {
           stopCamera();
           return;
         }
+        if (scanningFrameRef.current) return;
+        scanningFrameRef.current = true;
         try {
           const found = await decodeQrFromImageSource(videoRef.current);
           if (found.length > 0) {
@@ -173,6 +191,8 @@ export function ImportExportTab({
           }
         } catch {
           // Continue scanning
+        } finally {
+          scanningFrameRef.current = false;
         }
       }, 400);
     } catch (err) {
@@ -258,6 +278,7 @@ export function ImportExportTab({
 
   const handleParseRawText = async () => {
     if (!rawText.trim() || busy) return;
+    setPendingFileContent(null);
     setBusy(true);
     try {
       if (rawText.trim().toLowerCase().startsWith('otpauth-migration://')) {
@@ -340,7 +361,8 @@ export function ImportExportTab({
       a.href = url;
       a.download = `zerolatch-backup-v2-${new Date().toISOString().slice(0, 10)}.enc.json`;
       a.click();
-      URL.revokeObjectURL(url);
+      const timer = window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      revokeTimersRef.current.push(timer);
       pushToast('success', t.options.exportBackup);
     } catch (err) {
       pushToast('error', translateError(t, err));
@@ -467,6 +489,7 @@ export function ImportExportTab({
               value={filePassword}
               onChange={(e) => setFilePassword(e.target.value)}
               placeholder={t.options.filePasswordPlaceholder}
+              aria-label={t.options.filePasswordPlaceholder}
               className="rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-3 py-2 text-xs focus:border-[var(--zl-accent)] focus:outline-none"
             />
             <div className="flex flex-wrap items-center gap-2">
@@ -507,6 +530,7 @@ export function ImportExportTab({
             value={rawText}
             onChange={(e) => setRawText(e.target.value)}
             placeholder={t.options.pasteUriPlaceholder}
+            aria-label={t.options.pasteUriPlaceholder}
             className="zl-tabular flex-1 rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-3 py-2 text-xs focus:border-[var(--zl-accent)] focus:outline-none"
           />
           <button
@@ -561,7 +585,7 @@ export function ImportExportTab({
             </div>
           </div>
 
-          <div className="mt-3 max-h-56 overflow-y-auto rounded-[8px] border border-[var(--zl-border)]">
+          <div className="mt-3 max-h-56 overflow-x-auto overflow-y-auto rounded-[8px] border border-[var(--zl-border)]">
             <table className="w-full text-left text-xs">
               <thead className="bg-[var(--zl-bg)] text-[var(--zl-text-muted)]">
                 <tr>

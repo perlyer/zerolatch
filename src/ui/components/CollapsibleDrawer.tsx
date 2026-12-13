@@ -32,7 +32,9 @@ export function CollapsibleDrawer({
         type="button"
         onClick={toggleOpen}
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-[var(--zl-surface-hover)] active:scale-[0.995]"
+        className={`flex w-full items-center justify-between gap-3 rounded-t-[11px] px-4 py-3 text-left transition-colors duration-150 hover:bg-[var(--zl-surface-hover)] active:scale-[0.995] ${
+          open ? '' : 'rounded-b-[11px]'
+        }`}
       >
         <div className="min-w-0">
           <div className="text-xs font-semibold text-[var(--zl-text)]">{title}</div>

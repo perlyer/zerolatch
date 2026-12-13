@@ -12,12 +12,19 @@ import {
   Shield,
   Terminal,
 } from 'lucide-react';
+import { memo } from 'react';
 
 /**
  * Strictly local monochrome vector service icon (zero external favicon network requests,
  * zero AI neon gradients). Matches common issuers cleanly with uniform 1.5px stroke.
  */
-export function IssuerMonogram({ issuer, size = 34 }: { issuer: string; size?: number }) {
+export const IssuerMonogram = memo(function IssuerMonogram({
+  issuer,
+  size = 34,
+}: {
+  issuer: string;
+  size?: number;
+}) {
   const key = issuer.trim().toLowerCase();
 
   let Icon = KeyRound;
@@ -44,4 +51,4 @@ export function IssuerMonogram({ issuer, size = 34 }: { issuer: string; size?: n
       <Icon className="h-4 w-4" strokeWidth={1.5} />
     </div>
   );
-}
+});

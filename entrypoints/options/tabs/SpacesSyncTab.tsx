@@ -68,10 +68,19 @@ export function SpacesSyncTab({
   const [remotePassword, setRemotePassword] = useState('');
 
   const clientInputRef = useRef<HTMLInputElement>(null);
+  const copiedTimerRef = useRef<number | undefined>(undefined);
+  const focusTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     setClientId(snapshot.settings.googleOAuthClientId);
   }, [snapshot.settings.googleOAuthClientId]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== undefined) window.clearTimeout(copiedTimerRef.current);
+      if (focusTimerRef.current !== undefined) window.clearTimeout(focusTimerRef.current);
+    };
+  }, []);
 
   const activeSpaces = snapshot.payload.spaces.filter((s) => !s.deletedAt);
   const effectiveClientId = resolveGoogleClientId(clientId || snapshot.settings.googleOAuthClientId);
@@ -145,7 +154,11 @@ export function SpacesSyncTab({
     try {
       await navigator.clipboard.writeText(redirectUri);
       setCopiedRedirect(true);
-      window.setTimeout(() => setCopiedRedirect(false), 1500);
+      if (copiedTimerRef.current !== undefined) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = undefined;
+        setCopiedRedirect(false);
+      }, 1500);
     } catch (err) {
       pushToast('error', translateError(t, err));
     }
@@ -206,6 +219,7 @@ export function SpacesSyncTab({
         spaceId,
       });
       setConfirmDeleteId(null);
+      if (pendingSpaceId === spaceId) setPendingSpaceId(null);
       pushToast('warning', t.spaces.deletedToast);
       await onRefresh();
     } catch (err) {
@@ -225,7 +239,11 @@ export function SpacesSyncTab({
       setPendingSpaceId(spaceId);
       setOauthOpen(true);
       pushToast('warning', t.options.oauthNeedSetup);
-      window.setTimeout(() => clientInputRef.current?.focus(), 120);
+      if (focusTimerRef.current !== undefined) window.clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = window.setTimeout(() => {
+        focusTimerRef.current = undefined;
+        clientInputRef.current?.focus();
+      }, 120);
       return;
     }
 
@@ -432,8 +450,15 @@ export function SpacesSyncTab({
                           type="text"
                           autoFocus
                           required
+                          aria-label={t.spaces.renameAction}
                           value={editingLabel}
                           onChange={(e) => setEditingLabel(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              setEditingSpaceId(null);
+                              setEditingLabel('');
+                            }
+                          }}
                           className="min-w-0 flex-1 rounded-[6px] border border-[var(--zl-accent)] bg-[var(--zl-surface)] px-2 py-1 text-xs focus:outline-none"
                         />
                         <button
@@ -595,6 +620,7 @@ export function SpacesSyncTab({
                 }`}
                 style={{ backgroundColor: c }}
                 aria-label={c}
+                aria-pressed={newColor === c}
               />
             ))}
           </div>

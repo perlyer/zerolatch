@@ -54,7 +54,6 @@ const ru = {
     retry: 'Повторить',
     connectionFailed: 'Ошибка подключения',
     saving: 'Сохранение...',
-    confirm: 'Подтвердить',
     error: 'Ошибка',
     status: 'Статус',
     slots: 'слотов',
@@ -136,7 +135,6 @@ const ru = {
     spaceLabel: 'Профиль',
     scanQrBtn: 'Скан QR',
     invalidSecret: 'Секрет Base32: минимум 8 символов',
-    nextCodeHint: 'Следующий',
     deleteConfirmTitle: 'Удалить ключ?',
     deleteConfirmDesc: 'Удалить «{name}»? Ключ будет удалён из сейфа.',
     hotpNextCode: 'Следующий HOTP-код',
@@ -173,7 +171,6 @@ const ru = {
     createSpace: 'Создать',
     oauthDrawerTitle: 'Расширенная настройка Google Drive (BYO Client ID)',
     oauthDrawerSubtitle: 'Необязательно: свой Google Cloud OAuth Client ID',
-    oauthLabel: 'OAuth 2.0 Client ID (drive.appdata)',
     oauthStep1:
       '1. Включите Drive API → создайте OAuth client ID (тип: Web application — не API key и не Chrome Extension)',
     oauthStepConsent:
@@ -183,7 +180,6 @@ const ru = {
     oauthEnableDriveApi: 'Включить Drive API',
     oauthOpenConsole: 'Создать OAuth Client',
     oauthOpenConsent: 'OAuth Consent Screen',
-    oauthRedirectLabel: 'Redirect URI',
     oauthUploadJson: 'Из JSON',
     oauthSaveAndConnect: 'Сохранить и подключить',
     oauthNeedSetup: 'Укажите Client ID по инструкции ниже',
@@ -194,7 +190,6 @@ const ru = {
       'Сейф в Google Drive зашифрован другим паролем. Введите его для расшифровки и слияния.',
     remotePassphrasePlaceholder: 'Пароль удалённого сейфа',
     remotePassphraseSubmit: 'Расшифровать и синхронизировать',
-    reauthRequired: 'Требуется повторная авторизация',
     importTitle: 'Импорт и экспорт',
     importSubtitle: 'Офлайн-парсинг и умная дедупликация',
     importTooltip: 'Google Authenticator (batch_id), Aegis, 2FAS, Ente, Proton, Bitwarden и otpauth://.',
@@ -218,7 +213,6 @@ const ru = {
     enrichLabel: 'Обогащать пустые домены',
     importAction: 'Импортировать',
     restoreBackupPreview: 'Резервная копия ZeroLatch (.enc.json)',
-    backupRestored: 'Сейф восстановлен',
     securityTitle: 'Безопасность и доступ',
     securitySubtitle: 'Ключи, язык, сайты и KeePassXC',
     securityTooltip: 'Автоблокировка RAM-ключа, язык интерфейса, Passkey PRF, домены и KeePassXC.',
@@ -313,7 +307,6 @@ const en: TranslationDict = {
     retry: 'Retry',
     connectionFailed: 'Connection failed',
     saving: 'Saving...',
-    confirm: 'Confirm',
     error: 'Error',
     status: 'Status',
     slots: 'slots',
@@ -395,7 +388,6 @@ const en: TranslationDict = {
     spaceLabel: 'Space',
     scanQrBtn: 'Scan QR',
     invalidSecret: 'Base32 secret: min 8 chars',
-    nextCodeHint: 'Next',
     deleteConfirmTitle: 'Delete key?',
     deleteConfirmDesc: 'Delete "{name}"? This removes the key from your vault.',
     hotpNextCode: 'Next HOTP code',
@@ -432,7 +424,6 @@ const en: TranslationDict = {
     createSpace: 'Create',
     oauthDrawerTitle: 'Advanced: Google Drive Setup (BYO Client ID)',
     oauthDrawerSubtitle: 'Optional: bring your own Google Cloud Client ID',
-    oauthLabel: 'OAuth 2.0 Client ID (drive.appdata)',
     oauthStep1:
       '1. Enable Drive API → Create OAuth client ID (type: Web application — NOT API key or Chrome Extension)',
     oauthStepConsent:
@@ -442,7 +433,6 @@ const en: TranslationDict = {
     oauthEnableDriveApi: 'Enable Drive API',
     oauthOpenConsole: 'Google Credentials',
     oauthOpenConsent: 'OAuth Consent Screen',
-    oauthRedirectLabel: 'Redirect URI',
     oauthUploadJson: 'From JSON',
     oauthSaveAndConnect: 'Save & Connect',
     oauthNeedSetup: 'Add your OAuth Client ID below first',
@@ -453,7 +443,6 @@ const en: TranslationDict = {
       'The vault in Google Drive uses a different passphrase. Enter it to decrypt and merge.',
     remotePassphrasePlaceholder: 'Remote vault password',
     remotePassphraseSubmit: 'Decrypt & sync',
-    reauthRequired: 'Re-authentication required',
     importTitle: 'Import & Export',
     importSubtitle: 'Offline parser and smart deduplication',
     importTooltip: 'Google Authenticator (batch_id), Aegis, 2FAS, Ente, Proton, Bitwarden, otpauth://.',
@@ -477,7 +466,6 @@ const en: TranslationDict = {
     enrichLabel: 'Enrich empty domains',
     importAction: 'Import',
     restoreBackupPreview: 'ZeroLatch Backup (.enc.json)',
-    backupRestored: 'Vault restored',
     securityTitle: 'Security & Access',
     securitySubtitle: 'Keys, language, sites, and KeePassXC',
     securityTooltip: 'RAM key auto-lock, UI language, WebAuthn PRF Passkey, approved origins, KeePassXC.',
@@ -570,7 +558,6 @@ const de: TranslationDict = {
     retry: 'Erneut versuchen',
     connectionFailed: 'Verbindung fehlgeschlagen',
     saving: 'Speichern...',
-    confirm: 'Bestätigen',
     error: 'Fehler',
     status: 'Status',
     slots: 'Slots',
@@ -652,7 +639,6 @@ const de: TranslationDict = {
     spaceLabel: 'Profil',
     scanQrBtn: 'QR-Scan',
     invalidSecret: 'Base32 Secret: mind. 8 Zeichen',
-    nextCodeHint: 'Nächster',
     deleteConfirmTitle: 'Schlüssel löschen?',
     deleteConfirmDesc: '„{name}“ löschen? Der Schlüssel wird aus dem Tresor entfernt.',
     hotpNextCode: 'Nächster HOTP-Code',
@@ -689,7 +675,6 @@ const de: TranslationDict = {
     createSpace: 'Erstellen',
     oauthDrawerTitle: 'Erweitert: Google Drive Setup (Eigene Client ID)',
     oauthDrawerSubtitle: 'Optional: eigene Google Cloud OAuth Client ID',
-    oauthLabel: 'OAuth 2.0 Client ID (drive.appdata)',
     oauthStep1:
       '1. Drive API aktivieren → OAuth-Client-ID erstellen (Typ: Webanwendung — kein API-Key / Chrome Extension)',
     oauthStepConsent:
@@ -699,7 +684,6 @@ const de: TranslationDict = {
     oauthEnableDriveApi: 'Drive API aktivieren',
     oauthOpenConsole: 'Google Credentials',
     oauthOpenConsent: 'OAuth Consent Screen',
-    oauthRedirectLabel: 'Redirect URI',
     oauthUploadJson: 'Aus JSON',
     oauthSaveAndConnect: 'Speichern & verbinden',
     oauthNeedSetup: 'Bitte zuerst unten eine OAuth Client ID eingeben',
@@ -710,7 +694,6 @@ const de: TranslationDict = {
       'Der Tresor in Google Drive nutzt ein anderes Passwort. Zum Entschlüsseln und Zusammenführen eingeben.',
     remotePassphrasePlaceholder: 'Remote-Tresor-Passwort',
     remotePassphraseSubmit: 'Entschlüsseln & synchronisieren',
-    reauthRequired: 'Erneute Anmeldung erforderlich',
     importTitle: 'Import & Export',
     importSubtitle: 'Offline-Parser und Deduplizierung',
     importTooltip: 'Google Authenticator (batch_id), Aegis, 2FAS, Ente, Proton, Bitwarden, otpauth://.',
@@ -734,7 +717,6 @@ const de: TranslationDict = {
     enrichLabel: 'Leere Domains ergänzen',
     importAction: 'Importieren',
     restoreBackupPreview: 'ZeroLatch-Backup (.enc.json)',
-    backupRestored: 'Tresor wiederhergestellt',
     securityTitle: 'Sicherheit & Zugriff',
     securitySubtitle: 'Schlüssel, Sprache, Seiten & KeePassXC',
     securityTooltip: 'Auto-Sperre, Sprache, WebAuthn PRF Passkey, erlaubte Domains, KeePassXC.',
@@ -827,7 +809,6 @@ const es: TranslationDict = {
     retry: 'Reintentar',
     connectionFailed: 'Error de conexión',
     saving: 'Guardando...',
-    confirm: 'Confirmar',
     error: 'Error',
     status: 'Estado',
     slots: 'ranuras',
@@ -909,7 +890,6 @@ const es: TranslationDict = {
     spaceLabel: 'Perfil',
     scanQrBtn: 'Escanear QR',
     invalidSecret: 'Secreto Base32: mín. 8 caracteres',
-    nextCodeHint: 'Siguiente',
     deleteConfirmTitle: '¿Eliminar clave?',
     deleteConfirmDesc: '¿Eliminar "{name}"? Esto quitará la clave de tu bóveda.',
     hotpNextCode: 'Siguiente código HOTP',
@@ -946,7 +926,6 @@ const es: TranslationDict = {
     createSpace: 'Crear',
     oauthDrawerTitle: 'Avanzado: Configurar Google Drive (Client ID propio)',
     oauthDrawerSubtitle: 'Opcional: usa tu propio OAuth Client ID de Google Cloud',
-    oauthLabel: 'OAuth 2.0 Client ID (drive.appdata)',
     oauthStep1:
       '1. Activa Drive API → Crea OAuth client ID (tipo: Web application — NO API key ni Chrome Extension)',
     oauthStepConsent:
@@ -956,7 +935,6 @@ const es: TranslationDict = {
     oauthEnableDriveApi: 'Activar Drive API',
     oauthOpenConsole: 'Google Credentials',
     oauthOpenConsent: 'OAuth Consent Screen',
-    oauthRedirectLabel: 'Redirect URI',
     oauthUploadJson: 'Desde JSON',
     oauthSaveAndConnect: 'Guardar y conectar',
     oauthNeedSetup: 'Configura primero tu OAuth Client ID abajo',
@@ -967,7 +945,6 @@ const es: TranslationDict = {
       'La bóveda en Google Drive usa otra contraseña. Introdúcela para descifrar y fusionar.',
     remotePassphrasePlaceholder: 'Contraseña remota',
     remotePassphraseSubmit: 'Descifrar y sincronizar',
-    reauthRequired: 'Se requiere volver a autenticar',
     importTitle: 'Importar y exportar',
     importSubtitle: 'Análisis local y deduplicación',
     importTooltip: 'Google Authenticator (batch_id), Aegis, 2FAS, Ente, Proton, Bitwarden y otpauth://.',
@@ -991,7 +968,6 @@ const es: TranslationDict = {
     enrichLabel: 'Completar dominios vacíos',
     importAction: 'Importar',
     restoreBackupPreview: 'Copia ZeroLatch (.enc.json)',
-    backupRestored: 'Bóveda restaurada',
     securityTitle: 'Seguridad y acceso',
     securitySubtitle: 'Claves, idioma, sitios y KeePassXC',
     securityTooltip: 'Bloqueo RAM, idioma, Passkey PRF, dominios aprobados y KeePassXC.',
@@ -1084,7 +1060,6 @@ const zh: TranslationDict = {
     retry: '重试',
     connectionFailed: '连接失败',
     saving: '保存中...',
-    confirm: '确认',
     error: '错误',
     status: '状态',
     slots: '个槽位',
@@ -1165,7 +1140,6 @@ const zh: TranslationDict = {
     spaceLabel: '分组',
     scanQrBtn: '扫描二维码',
     invalidSecret: 'Base32 密钥至少 8 位',
-    nextCodeHint: '下个',
     deleteConfirmTitle: '删除密钥？',
     deleteConfirmDesc: '确定删除“{name}”？该密钥将从保险库中移除。',
     hotpNextCode: '下一个 HOTP 验证码',
@@ -1202,7 +1176,6 @@ const zh: TranslationDict = {
     createSpace: '创建',
     oauthDrawerTitle: '高级：Google Drive 配置（自备 Client ID）',
     oauthDrawerSubtitle: '可选：使用你自己的 Google Cloud OAuth Client ID',
-    oauthLabel: 'OAuth 2.0 Client ID (drive.appdata)',
     oauthStep1:
       '1. 启用 Drive API → 创建 OAuth 客户端 ID（选 Web application，不要选 API 密钥或 Chrome 扩展）',
     oauthStepConsent: '2. 配置 OAuth 同意屏幕（External）并将你的 Gmail 添加到测试用户',
@@ -1211,7 +1184,6 @@ const zh: TranslationDict = {
     oauthEnableDriveApi: '启用 Drive API',
     oauthOpenConsole: '创建 OAuth 凭证',
     oauthOpenConsent: 'OAuth 同意屏幕',
-    oauthRedirectLabel: 'Redirect URI',
     oauthUploadJson: '导入 JSON',
     oauthSaveAndConnect: '保存并连接',
     oauthNeedSetup: '请先在下方填写 OAuth Client ID',
@@ -1221,7 +1193,6 @@ const zh: TranslationDict = {
     remotePassphraseDesc: 'Google 云端硬盘中的保险库使用了另一个密码，请输入以解密并合并。',
     remotePassphrasePlaceholder: '远程保险库密码',
     remotePassphraseSubmit: '解密并同步',
-    reauthRequired: '需要重新授权',
     importTitle: '导入与导出',
     importSubtitle: '离线解析与智能去重',
     importTooltip: '支持 Google Authenticator、Aegis、2FAS、Ente、Proton、Bitwarden 及 otpauth://。',
@@ -1245,7 +1216,6 @@ const zh: TranslationDict = {
     enrichLabel: '补全空域名',
     importAction: '确认导入',
     restoreBackupPreview: 'ZeroLatch 备份 (.enc.json)',
-    backupRestored: '保险库已恢复',
     securityTitle: '安全与权限',
     securitySubtitle: '密钥、语言、站点与 KeePassXC',
     securityTooltip: '内存自动锁定、界面语言、WebAuthn PRF、白名单站点及 KeePassXC。',
@@ -1340,7 +1310,9 @@ export function translateError(t: TranslationDict, err: unknown): string {
 
   const lower = msg.toLowerCase();
   if (lower.includes('remote_vault_passphrase_required')) return t.errors.remotePassphraseRequired;
-  if (lower.includes('reauth_required')) return t.errors.reauthRequired;
+  if (lower.includes('reauth_required') || lower.includes('re-authentication required')) {
+    return t.errors.reauthRequired;
+  }
   if (lower === 'vault is locked' || lower.includes('vault is locked')) return t.errors.vaultLocked;
   if (lower.includes('vault has not been initialized')) return t.errors.vaultNotInitialized;
   if (lower.includes('vault is already initialized')) return t.errors.vaultAlreadyInitialized;
@@ -1358,7 +1330,13 @@ export function translateError(t: TranslationDict, err: unknown): string {
   if (lower === 'invalid origin' || lower.includes('domain mismatch')) {
     return t.errors.domainMismatch;
   }
-  if (lower.includes('https')) return t.errors.httpsRequired;
+  if (
+    lower.includes('https url') ||
+    lower.includes('requires https') ||
+    lower.includes('https required')
+  ) {
+    return t.errors.httpsRequired;
+  }
   if (lower.includes('identity') && lower.includes('permission')) return t.errors.identityDenied;
   if (lower.includes('oauth flow was cancelled')) return t.errors.oauthCancelled;
   if (lower.includes('space not found')) return t.errors.spaceNotFound;

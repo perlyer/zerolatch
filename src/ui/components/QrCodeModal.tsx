@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { Eye, EyeOff, Smartphone, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { renderSVG } from 'uqr';
 import { BRAND } from '../../config/brand';
 import type { TranslationDict } from '../../core/i18n';
@@ -14,14 +14,18 @@ interface QrCodeModalProps {
   t?: TranslationDict;
 }
 
-export function QrCodeModal({ entry, onClose, t: propT }: QrCodeModalProps) {
+export const QrCodeModal = memo(function QrCodeModal({
+  entry,
+  onClose,
+  t: propT,
+}: QrCodeModalProps) {
   const { t: fallbackT } = useI18n('auto');
   const t = propT ?? fallbackT;
 
   const [revealed, setRevealed] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(Math.round(BRAND.qrAutoHideMs / 1000));
 
-  // Keep latest onClose in a ref so parent TOTP tick re-renders never reset the modal timer
+  // Keep latest onClose in a ref so parent re-renders never reset the modal timer
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -29,18 +33,20 @@ export function QrCodeModal({ entry, onClose, t: propT }: QrCodeModalProps) {
 
   useEffect(() => {
     if (!entryId) return;
+    const totalSeconds = Math.round(BRAND.qrAutoHideMs / 1000);
+    let remaining = totalSeconds;
     setRevealed(false);
-    setSecondsLeft(Math.round(BRAND.qrAutoHideMs / 1000));
+    setSecondsLeft(totalSeconds);
 
     const interval = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(interval);
-          onCloseRef.current();
-          return 0;
-        }
-        return prev - 1;
-      });
+      remaining -= 1;
+      if (remaining <= 0) {
+        window.clearInterval(interval);
+        setSecondsLeft(0);
+        onCloseRef.current();
+        return;
+      }
+      setSecondsLeft(remaining);
     }, 1000);
 
     return () => window.clearInterval(interval);
@@ -62,7 +68,7 @@ export function QrCodeModal({ entry, onClose, t: propT }: QrCodeModalProps) {
     <Dialog.Root open={Boolean(entry)} onOpenChange={(open) => !open && onCloseRef.current()}>
       <Dialog.Portal>
         <Dialog.Overlay className="zl-overlay-in fixed inset-0 z-50 bg-black/65 backdrop-blur-xs" />
-        <Dialog.Content className="zl-dialog-in fixed top-1/2 left-1/2 z-50 w-[324px] -translate-x-1/2 -translate-y-1/2 rounded-[12px] border border-[var(--zl-border)] bg-[var(--zl-surface)] p-4 text-[var(--zl-text)] shadow-2xl">
+        <Dialog.Content className="zl-dialog-in fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-24px)] w-[324px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[12px] border border-[var(--zl-border)] bg-[var(--zl-surface)] p-4 text-[var(--zl-text)] shadow-2xl">
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-surface-hover)] text-[var(--zl-accent)]">
@@ -71,7 +77,7 @@ export function QrCodeModal({ entry, onClose, t: propT }: QrCodeModalProps) {
               <div className="min-w-0 flex-1">
                 <Dialog.Title className="text-sm font-semibold">{t.qrModal.title}</Dialog.Title>
                 <Dialog.Description className="truncate text-xs text-[var(--zl-text-muted)]">
-                  {entry?.issuer} · {entry?.accountName}
+                  {entry?.accountName ? `${entry.issuer} · ${entry.accountName}` : entry?.issuer}
                 </Dialog.Description>
               </div>
             </div>
@@ -129,4 +135,4 @@ export function QrCodeModal({ entry, onClose, t: propT }: QrCodeModalProps) {
       </Dialog.Portal>
     </Dialog.Root>
   );
-}
+});
