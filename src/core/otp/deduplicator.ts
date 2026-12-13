@@ -29,8 +29,10 @@ function canEnrichEntry(existing: OtpEntry, draft: OtpEntryDraft): boolean {
     return true;
   }
   const incomingDomains = draft.allowedDomains ?? [];
+  if (incomingDomains.length === 0) return false;
+  const existingSet = new Set(existing.allowedDomains);
   for (const domain of incomingDomains) {
-    if (!existing.allowedDomains.includes(domain)) {
+    if (!existingSet.has(domain)) {
       return true;
     }
   }

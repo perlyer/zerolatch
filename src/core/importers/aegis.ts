@@ -110,6 +110,9 @@ export async function importAegisJson(
   }
 
   if (typeof parsed.db === 'object' && parsed.db !== null) {
+    if (parsed.db.entries !== undefined && !Array.isArray(parsed.db.entries)) {
+      throw new Error('Invalid Aegis export: db.entries must be an array');
+    }
     return parseAegisEntries(parsed.db.entries ?? []);
   }
 
@@ -122,7 +125,9 @@ export async function importAegisJson(
   }
 
   const slots = parsed.header?.slots ?? [];
-  const passwordSlots = slots.filter((s) => s.type === 1 && s.salt && s.n && s.r && s.p);
+  const passwordSlots = slots.filter(
+    (s) => s && s.type === 1 && s.salt && s.n && s.r && s.p && s.key && s.key_params?.nonce && s.key_params?.tag,
+  );
   if (passwordSlots.length === 0) {
     throw new Error('Encrypted Aegis export contains no password key slots');
   }
@@ -134,34 +139,48 @@ export async function importAegisJson(
 
   let masterKeyBytes: Uint8Array<ArrayBuffer> | null = null;
   for (const slot of passwordSlots) {
-    const salt = hexToBytes(slot.salt!);
-    const derived = await deriveScrypt(password, salt, {
-      N: slot.n!,
-      r: slot.r!,
-      p: slot.p!,
-      dkLen: 32,
-    });
+    let salt: Uint8Array<ArrayBuffer>;
+    let slotKey: Uint8Array<ArrayBuffer>;
+    let slotTag: Uint8Array<ArrayBuffer>;
+    let slotNonce: Uint8Array<ArrayBuffer>;
+    try {
+      salt = hexToBytes(slot.salt!);
+      slotKey = hexToBytes(slot.key);
+      slotTag = hexToBytes(slot.key_params.tag);
+      slotNonce = hexToBytes(slot.key_params.nonce);
+    } catch {
+      continue;
+    }
+
+    let derived: Uint8Array<ArrayBuffer>;
+    try {
+      derived = await deriveScrypt(password, salt, {
+        N: slot.n!,
+        r: slot.r!,
+        p: slot.p!,
+        dkLen: 32,
+      });
+    } catch {
+      continue;
+    }
 
     try {
       const kek = await globalThis.crypto.subtle.importKey(
         'raw',
-        toArrayBuffer(derived),
+        derived,
         { name: 'AES-GCM', length: 256 },
         false,
         ['decrypt'],
       );
-      const wrappedMasterWithTag = concatBytes(
-        hexToBytes(slot.key),
-        hexToBytes(slot.key_params.tag),
-      );
+      const wrappedMasterWithTag = concatBytes(slotKey, slotTag);
       const unwrapped = await globalThis.crypto.subtle.decrypt(
         {
           name: 'AES-GCM',
-          iv: toArrayBuffer(hexToBytes(slot.key_params.nonce)),
+          iv: slotNonce,
           tagLength: 128,
         },
         kek,
-        toArrayBuffer(wrappedMasterWithTag),
+        wrappedMasterWithTag,
       );
       masterKeyBytes = new Uint8Array(unwrapped);
       break;
@@ -176,10 +195,11 @@ export async function importAegisJson(
     throw new Error('Invalid password for encrypted Aegis export');
   }
 
+  let decryptedBytes: Uint8Array | null = null;
   try {
     const masterKey = await globalThis.crypto.subtle.importKey(
       'raw',
-      toArrayBuffer(masterKeyBytes),
+      masterKeyBytes,
       { name: 'AES-GCM', length: 256 },
       false,
       ['decrypt'],
@@ -192,18 +212,23 @@ export async function importAegisJson(
         tagLength: 128,
       },
       masterKey,
-      toArrayBuffer(dbCipherAndTag),
+      dbCipherAndTag,
     );
+    decryptedBytes = new Uint8Array(decryptedDb);
     let dbObj: { entries?: AegisEntry[] };
     try {
-      dbObj = JSON.parse(bytesToUtf8(new Uint8Array(decryptedDb))) as {
+      dbObj = JSON.parse(bytesToUtf8(decryptedBytes)) as {
         entries?: AegisEntry[];
       };
     } catch {
       throw new Error('Decrypted Aegis vault contains invalid JSON');
     }
+    if (dbObj.entries !== undefined && !Array.isArray(dbObj.entries)) {
+      throw new Error('Decrypted Aegis vault has invalid entries format');
+    }
     return parseAegisEntries(dbObj.entries ?? []);
   } finally {
+    if (decryptedBytes) wipeBytes(decryptedBytes);
     wipeBytes(masterKeyBytes);
   }
 }

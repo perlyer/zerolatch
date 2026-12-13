@@ -7,7 +7,6 @@ import {
   bytesToUtf8,
   hexToBytes,
   randomBytes,
-  toArrayBuffer,
   utf8ToBytes,
   wipeBytes,
 } from './bytes';
@@ -17,6 +16,51 @@ import {
   deriveArgon2id,
   deriveWebAuthnKek,
 } from './kdf';
+
+const MAX_ARGON2_MEMORY_KIB = 1_048_576; // 1 GiB upper bound against DoS slots
+const MAX_ARGON2_TIME = 64;
+const MAX_ARGON2_PARALLELISM = 16;
+
+function isValidArgon2Params(params: Argon2idParams): boolean {
+  return (
+    Boolean(params) &&
+    Number.isInteger(params.p) &&
+    params.p >= 1 &&
+    params.p <= MAX_ARGON2_PARALLELISM &&
+    Number.isInteger(params.t) &&
+    params.t >= 1 &&
+    params.t <= MAX_ARGON2_TIME &&
+    Number.isInteger(params.m) &&
+    params.m >= 8 * params.p &&
+    params.m <= MAX_ARGON2_MEMORY_KIB
+  );
+}
+
+function assertValidDek(dek: Uint8Array): void {
+  if (!(dek instanceof Uint8Array) || dek.byteLength !== 32) {
+    throw new Error('DEK must be 256 bits (32 bytes)');
+  }
+}
+
+async function withWipedBufferSource<T>(
+  bytes: Uint8Array,
+  fn: (buf: Uint8Array<ArrayBuffer>) => Promise<T>,
+): Promise<T> {
+  if (
+    bytes.buffer instanceof ArrayBuffer &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength
+  ) {
+    return fn(bytes as Uint8Array<ArrayBuffer>);
+  }
+  const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
+  copy.set(bytes);
+  try {
+    return await fn(copy);
+  } finally {
+    wipeBytes(copy);
+  }
+}
 
 export class VaultWrongPasswordError extends Error {
   constructor(message = 'Invalid master password') {
@@ -33,12 +77,15 @@ export class VaultCorruptedError extends Error {
 }
 
 async function importAesGcmKey(rawKeyBytes: Uint8Array, usages: KeyUsage[]): Promise<CryptoKey> {
-  return globalThis.crypto.subtle.importKey(
-    'raw',
-    toArrayBuffer(rawKeyBytes),
-    { name: 'AES-GCM', length: 256 },
-    false,
-    usages,
+  assertValidDek(rawKeyBytes);
+  return withWipedBufferSource(rawKeyBytes, (keyBuf) =>
+    globalThis.crypto.subtle.importKey(
+      'raw',
+      keyBuf,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      usages,
+    ),
   );
 }
 
@@ -47,13 +94,20 @@ async function aesGcmEncrypt(
   plaintext: Uint8Array,
   nonce: Uint8Array,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  if (nonce.byteLength !== 12) {
+    throw new Error('AES-GCM nonce must be 12 bytes');
+  }
   const key = await importAesGcmKey(rawKeyBytes, ['encrypt']);
-  const encrypted = await globalThis.crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv: toArrayBuffer(nonce), tagLength: 128 },
-    key,
-    toArrayBuffer(plaintext),
+  return withWipedBufferSource(nonce, (nonceBuf) =>
+    withWipedBufferSource(plaintext, async (plainBuf) => {
+      const encrypted = await globalThis.crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv: nonceBuf, tagLength: 128 },
+        key,
+        plainBuf,
+      );
+      return new Uint8Array(encrypted);
+    }),
   );
-  return new Uint8Array(encrypted);
 }
 
 async function aesGcmDecrypt(
@@ -61,13 +115,20 @@ async function aesGcmDecrypt(
   ciphertext: Uint8Array,
   nonce: Uint8Array,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  if (nonce.byteLength !== 12) {
+    throw new VaultCorruptedError('Invalid AES-GCM nonce length');
+  }
   const key = await importAesGcmKey(rawKeyBytes, ['decrypt']);
-  const decrypted = await globalThis.crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: toArrayBuffer(nonce), tagLength: 128 },
-    key,
-    toArrayBuffer(ciphertext),
+  return withWipedBufferSource(nonce, (nonceBuf) =>
+    withWipedBufferSource(ciphertext, async (cipherBuf) => {
+      const decrypted = await globalThis.crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: nonceBuf, tagLength: 128 },
+        key,
+        cipherBuf,
+      );
+      return new Uint8Array(decrypted);
+    }),
   );
-  return new Uint8Array(decrypted);
 }
 
 function assertValidPayload(raw: unknown): VaultPayload {
@@ -89,6 +150,14 @@ export async function createPasswordSlot(
   password: string,
   params: Argon2idParams = KDF_PROFILES.standard,
 ): Promise<Extract<KeySlot, { type: 'argon2id-password' }>> {
+  assertValidDek(dek);
+  if (typeof password !== 'string') {
+    throw new TypeError('Master password must be a string');
+  }
+  if (!isValidArgon2Params(params)) {
+    throw new RangeError('Invalid Argon2id parameters');
+  }
+
   const salt = randomBytes(16);
   const nonce = randomBytes(12);
   const kek = await deriveArgon2id(password, salt, params, 32);
@@ -117,6 +186,10 @@ export async function createWebAuthnPrfSlot(
   prfOutput: Uint8Array,
   prfSalt: Uint8Array,
 ): Promise<Extract<KeySlot, { type: 'webauthn-prf' }>> {
+  assertValidDek(dek);
+  if (typeof credentialIdBase64Url !== 'string' || credentialIdBase64Url.length === 0) {
+    throw new Error('WebAuthn credential ID must be a non-empty string');
+  }
   const nonce = randomBytes(12);
   const kek = await deriveWebAuthnKek(prfOutput, prfSalt, BRAND.hkdfInfo);
   try {
@@ -142,8 +215,9 @@ export async function encryptVaultPayload(
   updatedAt = Date.now(),
   slotsUpdatedAt?: number,
 ): Promise<EncryptedVaultEnvelope> {
-  if (dek.byteLength !== 32) {
-    throw new Error('DEK must be 256 bits (32 bytes)');
+  assertValidDek(dek);
+  if (!Array.isArray(slots)) {
+    throw new Error('Vault key slots must be an array');
   }
   const hasPasswordSlot = slots.some((s) => s.type === 'argon2id-password');
   if (!hasPasswordSlot) {
@@ -153,7 +227,12 @@ export async function encryptVaultPayload(
   // Fresh 96-bit CSPRNG nonce on EVERY save
   const payloadNonce = randomBytes(12);
   const serialized = utf8ToBytes(JSON.stringify(payload));
-  const ciphertext = await aesGcmEncrypt(dek, serialized, payloadNonce);
+  let ciphertext: Uint8Array<ArrayBuffer>;
+  try {
+    ciphertext = await aesGcmEncrypt(dek, serialized, payloadNonce);
+  } finally {
+    wipeBytes(serialized);
+  }
 
   return {
     version: BRAND.vaultSchemaVersion,
@@ -169,6 +248,7 @@ export async function decryptVaultPayload(
   dek: Uint8Array,
   envelope: EncryptedVaultEnvelope,
 ): Promise<VaultPayload> {
+  assertValidDek(dek);
   if (!envelope || typeof envelope !== 'object') {
     throw new VaultCorruptedError('Vault envelope is missing or malformed');
   }
@@ -203,6 +283,8 @@ export async function decryptVaultPayload(
     parsed = JSON.parse(bytesToUtf8(plaintext));
   } catch {
     throw new VaultCorruptedError('Decrypted vault payload is not valid JSON');
+  } finally {
+    wipeBytes(plaintext);
   }
   return assertValidPayload(parsed);
 }
@@ -214,15 +296,23 @@ export async function createVaultEnvelope(
 ): Promise<{ envelope: EncryptedVaultEnvelope; dek: Uint8Array<ArrayBuffer> }> {
   const now = Date.now();
   const dek = randomBytes(32);
-  const passwordSlot = await createPasswordSlot(dek, password, params);
-  const envelope = await encryptVaultPayload(dek, payload, [passwordSlot], now, now);
-  return { envelope, dek };
+  try {
+    const passwordSlot = await createPasswordSlot(dek, password, params);
+    const envelope = await encryptVaultPayload(dek, payload, [passwordSlot], now, now);
+    return { envelope, dek };
+  } catch (err) {
+    wipeBytes(dek);
+    throw err;
+  }
 }
 
 export async function unlockEnvelopeWithPassword(
   envelope: EncryptedVaultEnvelope,
   password: string,
 ): Promise<{ payload: VaultPayload; dek: Uint8Array<ArrayBuffer>; slotId: string }> {
+  if (typeof password !== 'string') {
+    throw new TypeError('Master password must be a string');
+  }
   if (!envelope || typeof envelope !== 'object') {
     throw new VaultCorruptedError('Vault envelope is missing or malformed');
   }
@@ -234,7 +324,8 @@ export async function unlockEnvelopeWithPassword(
   }
 
   const passwordSlots = envelope.slots.filter(
-    (s): s is Extract<KeySlot, { type: 'argon2id-password' }> => s.type === 'argon2id-password',
+    (s): s is Extract<KeySlot, { type: 'argon2id-password' }> =>
+      Boolean(s) && typeof s === 'object' && s.type === 'argon2id-password',
   );
   if (passwordSlots.length === 0) {
     throw new VaultCorruptedError('No password key slot found in vault');
@@ -253,9 +344,7 @@ export async function unlockEnvelopeWithPassword(
         typeof slot.kdfParams.saltHex !== 'string' ||
         typeof slot.wrappedDekHex !== 'string' ||
         typeof slot.nonceHex !== 'string' ||
-        typeof slot.kdfParams.m !== 'number' ||
-        typeof slot.kdfParams.t !== 'number' ||
-        typeof slot.kdfParams.p !== 'number'
+        !isValidArgon2Params(slot.kdfParams)
       ) {
         sawMalformedSlot = true;
         continue;
@@ -263,7 +352,12 @@ export async function unlockEnvelopeWithPassword(
       salt = hexToBytes(slot.kdfParams.saltHex);
       wrappedDek = hexToBytes(slot.wrappedDekHex);
       slotNonce = hexToBytes(slot.nonceHex);
-      if (slotNonce.byteLength !== 12) {
+      if (
+        salt.byteLength < 8 ||
+        salt.byteLength > 64 ||
+        slotNonce.byteLength !== 12 ||
+        wrappedDek.byteLength < 17
+      ) {
         sawMalformedSlot = true;
         continue;
       }
@@ -285,6 +379,10 @@ export async function unlockEnvelopeWithPassword(
       } catch {
         sawUnwrapFailure = true;
         continue;
+      }
+
+      if (dek.byteLength !== 32) {
+        throw new VaultCorruptedError('Unwrapped DEK has invalid length');
       }
 
       const payload = await decryptVaultPayload(dek, envelope);
@@ -323,7 +421,10 @@ export async function unlockEnvelopeWithPrf(
 
   const slot = envelope.slots.find(
     (s): s is Extract<KeySlot, { type: 'webauthn-prf' }> =>
-      s.type === 'webauthn-prf' && s.credentialIdBase64Url === credentialIdBase64Url,
+      Boolean(s) &&
+      typeof s === 'object' &&
+      s.type === 'webauthn-prf' &&
+      s.credentialIdBase64Url === credentialIdBase64Url,
   );
   if (!slot) {
     throw new Error('Matching WebAuthn PRF slot not found');
@@ -333,10 +434,23 @@ export async function unlockEnvelopeWithPrf(
   let wrappedDek: Uint8Array<ArrayBuffer>;
   let slotNonce: Uint8Array<ArrayBuffer>;
   try {
+    if (
+      typeof slot.prfSaltHex !== 'string' ||
+      typeof slot.wrappedDekHex !== 'string' ||
+      typeof slot.nonceHex !== 'string' ||
+      typeof slot.hkdfInfo !== 'string' ||
+      slot.hkdfInfo.length === 0
+    ) {
+      throw new VaultCorruptedError('WebAuthn PRF key slot is corrupted or malformed');
+    }
     prfSalt = hexToBytes(slot.prfSaltHex);
     wrappedDek = hexToBytes(slot.wrappedDekHex);
     slotNonce = hexToBytes(slot.nonceHex);
-  } catch {
+    if (prfSalt.byteLength === 0 || slotNonce.byteLength !== 12 || wrappedDek.byteLength < 17) {
+      throw new VaultCorruptedError('WebAuthn PRF key slot has invalid field lengths');
+    }
+  } catch (err) {
+    if (err instanceof VaultCorruptedError) throw err;
     throw new VaultCorruptedError('WebAuthn PRF key slot is corrupted or malformed');
   }
 
@@ -347,6 +461,9 @@ export async function unlockEnvelopeWithPrf(
       dek = await aesGcmDecrypt(kek, wrappedDek, slotNonce);
     } catch {
       throw new VaultWrongPasswordError('WebAuthn PRF key unwrap failed');
+    }
+    if (dek.byteLength !== 32) {
+      throw new VaultCorruptedError('Unwrapped DEK has invalid length');
     }
     const payload = await decryptVaultPayload(dek, envelope);
     return { payload, dek, slotId: slot.slotId };
@@ -364,6 +481,7 @@ export async function replacePasswordSlot(
   newPassword: string,
   params: Argon2idParams = KDF_PROFILES.standard,
 ): Promise<EncryptedVaultEnvelope> {
+  assertValidDek(dek);
   const payload = await decryptVaultPayload(dek, envelope);
   const nonPasswordSlots = envelope.slots.filter((s) => s.type !== 'argon2id-password');
   const newPasswordSlot = await createPasswordSlot(dek, newPassword, params);
@@ -378,6 +496,7 @@ export async function addWebAuthnPrfSlot(
   prfOutput: Uint8Array,
   prfSalt: Uint8Array,
 ): Promise<EncryptedVaultEnvelope> {
+  assertValidDek(dek);
   const payload = await decryptVaultPayload(dek, envelope);
   const newSlot = await createWebAuthnPrfSlot(dek, credentialIdBase64Url, prfOutput, prfSalt);
   const filtered = envelope.slots.filter(
@@ -392,6 +511,10 @@ export async function removeKeySlot(
   dek: Uint8Array,
   slotId: string,
 ): Promise<EncryptedVaultEnvelope> {
+  assertValidDek(dek);
+  if (!envelope || !Array.isArray(envelope.slots)) {
+    throw new VaultCorruptedError('Vault envelope is missing key slots');
+  }
   const target = envelope.slots.find((s) => s.slotId === slotId);
   if (!target) {
     throw new Error(`Key slot ${slotId} not found`);
@@ -417,14 +540,17 @@ export async function verifyEnvelopeIntegrity(
   payloadBytes: number;
   error?: string;
 }> {
+  const slotCount = Array.isArray(envelope?.slots) ? envelope.slots.length : 0;
   try {
     const payload = await decryptVaultPayload(dek, envelope);
-    const payloadBytes = utf8ToBytes(JSON.stringify(payload)).byteLength;
+    const encoded = utf8ToBytes(JSON.stringify(payload));
+    const payloadBytes = encoded.byteLength;
+    wipeBytes(encoded);
     return {
       valid: true,
       entryCount: payload.entries.filter((e) => !e.deletedAt).length,
       spaceCount: payload.spaces.filter((s) => !s.deletedAt).length,
-      slotCount: envelope.slots.length,
+      slotCount,
       payloadBytes,
     };
   } catch (err) {
@@ -432,7 +558,7 @@ export async function verifyEnvelopeIntegrity(
       valid: false,
       entryCount: 0,
       spaceCount: 0,
-      slotCount: envelope.slots.length,
+      slotCount,
       payloadBytes: 0,
       error: err instanceof Error ? err.message : String(err),
     };

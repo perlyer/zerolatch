@@ -15,6 +15,7 @@ import {
   getGoogleRedirectUri,
   syncWithGoogleDriveAppData,
   trySilentGoogleToken,
+  uploadRemoteEnvelope,
 } from '../../src/core/sync/googleDriveAppData';
 import type { AccountSpace, VaultPayload } from '../../src/core/types';
 
@@ -364,5 +365,104 @@ describe('Google Drive AppData sync & error recovery', () => {
 
     const decoded = await decryptVaultPayload(dek, synced.envelope);
     expect(decoded.spaces[0]?.syncProvider?.remoteFileId).toBe('newly-created-id');
+  });
+
+  it('retries 429 and 503 responses, validates empty tokens, and enforces download size caps', async () => {
+    await expect(findRemoteVaultFile('   ')).rejects.toThrow(GOOGLE_AUTH_EXPIRED);
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        headers: new Headers({ 'Retry-After': '0' }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ files: [{ id: 'recovered-after-retry' }] }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const fileId = await findRemoteVaultFile('valid-tok');
+    expect(fileId).toBe('recovered-after-retry');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // AbortSignal attached to Drive fetch calls
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeDefined();
+
+    // Oversized Content-Length download is rejected before parsing
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-length': String(40 * 1024 * 1024) }),
+        text: async () => '{}',
+      })),
+    );
+    await expect(downloadRemoteEnvelope('valid-tok', 'huge-f')).rejects.toThrow(/maximum supported size/i);
+  });
+
+  it('uses chunked resumable upload when envelope exceeds multipart threshold', async () => {
+    const { envelope } = await createVaultEnvelope(
+      localVault,
+      'resumable-pass',
+      KDF_PROFILES['owasp-min'],
+    );
+    // Pad ciphertextBase64 > 4 MiB to exercise resumable chunked upload
+    const largeEnvelope = {
+      ...envelope,
+      ciphertextBase64: 'A'.repeat(4_500_000),
+    };
+
+    const requests: Array<{ method: string; url: string; contentRange: string | null }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        const headers = new Headers(init?.headers);
+        requests.push({
+          method,
+          url,
+          contentRange: headers.get('content-range'),
+        });
+
+        if (url.includes('uploadType=resumable')) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ location: 'https://www.googleapis.com/upload/session/abc' }),
+          };
+        }
+        if (method === 'PUT') {
+          const isLast = requests.filter((r) => r.method === 'PUT').length >= 5;
+          if (!isLast) {
+            return {
+              ok: false,
+              status: 308,
+              headers: new Headers(),
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ id: 'resumable-file-id' }),
+          };
+        }
+        return { ok: false, status: 500 };
+      }),
+    );
+
+    const id = await uploadRemoteEnvelope('valid-tok', largeEnvelope);
+    expect(id).toBe('resumable-file-id');
+    expect(requests[0]?.url).toContain('uploadType=resumable');
+    const puts = requests.filter((r) => r.method === 'PUT');
+    expect(puts.length).toBeGreaterThanOrEqual(5);
+    expect(puts[0]?.contentRange).toMatch(/^bytes 0-1048575\/\d+$/);
   });
 });

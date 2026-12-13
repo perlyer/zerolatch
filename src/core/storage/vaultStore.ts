@@ -51,7 +51,11 @@ export async function saveEncryptedVault(envelope: EncryptedVaultEnvelope): Prom
 export async function loadSettings(): Promise<ZeroLatchSettings> {
   const res = await chrome.storage.local.get(BRAND.settingsKey);
   const stored = res[BRAND.settingsKey] as Partial<ZeroLatchSettings> | undefined;
-  return { ...DEFAULT_SETTINGS, ...stored };
+  return {
+    ...DEFAULT_SETTINGS,
+    ...stored,
+    approvedOrigins: Array.isArray(stored?.approvedOrigins) ? stored.approvedOrigins : [],
+  };
 }
 
 export async function saveSettings(
@@ -88,7 +92,12 @@ export async function getSessionDek(): Promise<Uint8Array<ArrayBuffer> | null> {
   const res = await chrome.storage.session.get(BRAND.sessionDekKey);
   const hex = res[BRAND.sessionDekKey];
   if (typeof hex !== 'string' || hex.length === 0) return null;
-  return hexToBytes(hex);
+  try {
+    const dek = hexToBytes(hex);
+    return dek.byteLength === 32 ? dek : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function setSessionDek(dek: Uint8Array): Promise<void> {
@@ -138,7 +147,11 @@ export async function getOrCreateSessionHmacKey(): Promise<Uint8Array<ArrayBuffe
   const res = await chrome.storage.session.get(BRAND.sessionHmacKey);
   const existingHex = res[BRAND.sessionHmacKey];
   if (typeof existingHex === 'string' && existingHex.length === 64) {
-    return hexToBytes(existingHex);
+    try {
+      return hexToBytes(existingHex);
+    } catch {
+      // Regenerate below if stored value is corrupted
+    }
   }
   const fresh = randomBytes(32);
   await chrome.storage.session.set({ [BRAND.sessionHmacKey]: bytesToHex(fresh) });

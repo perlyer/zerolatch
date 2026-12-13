@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   base32ToBytes,
   bytesToBase32,
@@ -19,7 +19,12 @@ import {
   unlockEnvelopeWithPrf,
   verifyEnvelopeIntegrity,
 } from '../../src/core/crypto/envelope';
-import { KDF_PROFILES, deriveArgon2id } from '../../src/core/crypto/kdf';
+import {
+  KDF_PROFILES,
+  deriveArgon2id,
+  deriveScrypt,
+  terminateKdfWorker,
+} from '../../src/core/crypto/kdf';
 import { parseOtpAuthUri, serializeOtpAuthUri } from '../../src/core/otp/uri';
 import type { VaultPayload } from '../../src/core/types';
 
@@ -255,6 +260,84 @@ describe('EncryptedVaultEnvelope v2', () => {
         deriveArgon2id('pass', new Uint8Array(16), KDF_PROFILES['owasp-min']),
       ).rejects.toThrow(/deserialization failed/i);
     } finally {
+      terminateKdfWorker();
+      if (originalWorker === undefined) {
+        delete (globalThis as { Worker?: unknown }).Worker;
+      } else {
+        (globalThis as { Worker?: unknown }).Worker = originalWorker;
+      }
+    }
+  });
+
+  it('rejects out-of-bounds KDF params, malformed PRF nonces, and cleans up idle KDF worker', async () => {
+    const { envelope, dek } = await createVaultEnvelope(
+      samplePayload,
+      'bounded-pass',
+      KDF_PROFILES['owasp-min'],
+    );
+
+    // Maliciously huge Argon2id memory parameter in slot must be rejected cleanly
+    const dosEnvelope = structuredClone(envelope);
+    const pwSlot = dosEnvelope.slots[0]!;
+    if (pwSlot.type === 'argon2id-password') {
+      pwSlot.kdfParams.m = 99_999_999;
+    }
+    await expect(unlockEnvelopeWithPassword(dosEnvelope, 'bounded-pass')).rejects.toBeInstanceOf(
+      VaultCorruptedError,
+    );
+
+    // Invalid PRF slot nonce length must throw VaultCorruptedError
+    const prfSalt = randomBytes(32);
+    const prfOutput = randomBytes(32);
+    const withPrf = await addWebAuthnPrfSlot(envelope, dek, 'cred-bad-nonce', prfOutput, prfSalt);
+    const prfSlot = withPrf.slots.find((s) => s.type === 'webauthn-prf')!;
+    if (prfSlot.type === 'webauthn-prf') {
+      prfSlot.nonceHex = 'abcd';
+    }
+    await expect(unlockEnvelopeWithPrf(withPrf, 'cred-bad-nonce', prfOutput)).rejects.toBeInstanceOf(
+      VaultCorruptedError,
+    );
+
+    // Direct KDF input validation
+    await expect(
+      deriveArgon2id('pass', new Uint8Array(0), KDF_PROFILES['owasp-min']),
+    ).rejects.toThrow(/salt/i);
+    await expect(
+      deriveScrypt('pass', new Uint8Array(16), { N: 12, r: 8, p: 1 }),
+    ).rejects.toThrow(/scrypt/i);
+
+    // Idle worker termination after timeout
+    vi.useFakeTimers();
+    const originalWorker = (globalThis as { Worker?: unknown }).Worker;
+    let terminated = false;
+    const listeners = new Map<string, Array<(ev: unknown) => void>>();
+    class IdleMockWorker {
+      addEventListener(type: string, fn: (ev: unknown) => void) {
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      }
+      postMessage(req: { id: number }) {
+        queueMicrotask(() => {
+          for (const fn of listeners.get('message') ?? []) {
+            fn({ data: { id: req.id, ok: true, key: new Uint8Array(32).fill(7) } });
+          }
+        });
+      }
+      terminate() {
+        terminated = true;
+      }
+    }
+    (globalThis as { Worker?: unknown }).Worker = IdleMockWorker;
+    try {
+      const derived = await deriveArgon2id('pass', new Uint8Array(16), KDF_PROFILES['owasp-min']);
+      expect(derived).toHaveLength(32);
+      expect(terminated).toBe(false);
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(terminated).toBe(true);
+    } finally {
+      terminateKdfWorker();
+      vi.useRealTimers();
       if (originalWorker === undefined) {
         delete (globalThis as { Worker?: unknown }).Worker;
       } else {

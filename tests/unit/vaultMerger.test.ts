@@ -309,4 +309,87 @@ describe('Conflict-free Mac <-> PC Vault Merger', () => {
     expect(merged.entries[0]?.issuer).toBe('YubiKey Renamed');
     expect(merged.entries[0]?.counter).toBe(14);
   });
+
+  it('does not drop newly re-added active remote entry after an earlier remote tombstone on same secret', () => {
+    const local: VaultPayload = {
+      spaces: [{ id: 's1', label: 'Personal', colorTag: '#10b981', updatedAt: 1000 }],
+      entries: [
+        makeEntry({
+          id: 'old-local-id',
+          spaceId: 's1',
+          issuer: 'GitHub',
+          accountName: 'alex@dev.io',
+          secretBase32: 'JBSWY3DPEHPK3PXP',
+          createdAt: 1000,
+          updatedAt: 1000,
+        }),
+      ],
+    };
+
+    const remote: VaultPayload = {
+      spaces: [{ id: 's1', label: 'Personal', colorTag: '#10b981', updatedAt: 1000 }],
+      entries: [
+        makeEntry({
+          id: 'old-remote-tombstone',
+          spaceId: 's1',
+          issuer: 'GitHub',
+          accountName: 'alex@dev.io',
+          secretBase32: 'JBSWY3DPEHPK3PXP',
+          createdAt: 1000,
+          updatedAt: 2000,
+          deletedAt: 2000,
+        }),
+        makeEntry({
+          id: 'new-readded-id',
+          spaceId: 's1',
+          issuer: 'GitHub New',
+          accountName: 'alex@dev.io',
+          secretBase32: 'JBSWY3DPEHPK3PXP',
+          createdAt: 3000,
+          updatedAt: 3000,
+        }),
+      ],
+    };
+
+    const { merged } = mergeVaults(local, remote);
+    const active = merged.entries.filter((e) => !e.deletedAt);
+    expect(active).toHaveLength(1);
+    expect(active[0]?.id).toBe('new-readded-id');
+    expect(active[0]?.issuer).toBe('GitHub New');
+  });
+
+  it('merges large 2,000-entry vaults cleanly in O(N)', () => {
+    const localEntries: OtpEntry[] = [];
+    const remoteEntries: OtpEntry[] = [];
+    for (let i = 0; i < 2000; i++) {
+      localEntries.push(
+        makeEntry({
+          id: `id-${i}`,
+          issuer: `Issuer-${i}`,
+          accountName: `user${i}@example.com`,
+          secretBase32: `JBSWY3DPEHPK${String(i).padStart(4, 'A')}`,
+          createdAt: 1000 + i,
+          updatedAt: 1000 + i,
+        }),
+      );
+      remoteEntries.push(
+        makeEntry({
+          id: i % 2 === 0 ? `id-${i}` : `remote-${i}`,
+          issuer: `Issuer-${i}`,
+          accountName: `user${i}@example.com`,
+          secretBase32: `JBSWY3DPEHPK${String(i).padStart(4, 'A')}`,
+          createdAt: 1000 + i,
+          updatedAt: 2000 + i,
+        }),
+      );
+    }
+
+    const { merged, stats } = mergeVaults(
+      { spaces: [], entries: localEntries },
+      { spaces: [], entries: remoteEntries },
+    );
+    expect(merged.entries).toHaveLength(2000);
+    expect(stats.updatedFromRemote).toBe(1000);
+    expect(stats.deduplicatedBySecret).toBe(1000);
+  });
 });

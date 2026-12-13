@@ -51,9 +51,14 @@ function extractDomainsFromBitwardenUris(uris?: Array<{ uri?: string }>): string
   if (!Array.isArray(uris)) return [];
   const domains = new Set<string>();
   for (const u of uris) {
-    if (!u.uri) continue;
+    if (!u || typeof u.uri !== 'string' || !u.uri.trim()) continue;
+    const raw = u.uri.trim();
     try {
-      const url = new URL(u.uri.includes('://') ? u.uri : `https://${u.uri}`);
+      const hasScheme = raw.includes('://');
+      const url = new URL(hasScheme ? raw : `https://${raw}`);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        continue;
+      }
       const parsed = parseDomain(url.hostname);
       if (parsed.domain) {
         domains.add(parsed.domain);
@@ -80,7 +85,9 @@ export function importProtonAuthenticatorJson(jsonText: string): OtpEntryDraft[]
 
   const out: OtpEntryDraft[] = [];
   for (const item of parsed.entries) {
+    if (!item || typeof item !== 'object') continue;
     const c = item.content ?? item;
+    if (!c || typeof c !== 'object') continue;
     if (typeof c.uri === 'string' && c.uri.trim().toLowerCase().startsWith('otpauth://')) {
       try {
         const draft = parseOtpAuthUri(c.uri);
@@ -141,6 +148,7 @@ export function importBitwardenJson(jsonText: string): OtpEntryDraft[] {
 
   const out: OtpEntryDraft[] = [];
   for (const item of parsed.items) {
+    if (!item || typeof item !== 'object') continue;
     const rawTotp = item.login?.totp?.trim();
     if (!rawTotp) continue;
 
