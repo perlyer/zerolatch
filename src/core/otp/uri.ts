@@ -50,7 +50,7 @@ export function parseOtpAuthUri(rawUri: string): OtpEntryDraft {
     throw new Error('otpauth:// URI is missing required "secret" parameter');
   }
   const secretBase32 = normalizeBase32(secretParam);
-  if (!isValidBase32(secretBase32) || secretBase32.length < 8) {
+  if (!isValidBase32(secretBase32) || secretBase32.length < 8 || secretBase32.length > 2048) {
     throw new Error('Invalid Base32 secret in otpauth:// URI');
   }
 
@@ -76,12 +76,13 @@ export function parseOtpAuthUri(rawUri: string): OtpEntryDraft {
   const digits = parseDigits(parsed.searchParams.get('digits'), kind);
 
   const periodRaw = Number.parseInt(parsed.searchParams.get('period') ?? '30', 10);
-  const period = Number.isFinite(periodRaw) && periodRaw > 0 ? periodRaw : 30;
+  const period =
+    Number.isFinite(periodRaw) && periodRaw > 0 && periodRaw <= 86400 ? periodRaw : 30;
 
   let counter: number | undefined;
   if (kind === 'hotp') {
     const counterRaw = Number.parseInt(parsed.searchParams.get('counter') ?? '0', 10);
-    counter = Number.isFinite(counterRaw) && counterRaw >= 0 ? counterRaw : 0;
+    counter = Number.isSafeInteger(counterRaw) && counterRaw >= 0 ? counterRaw : 0;
   }
 
   return {

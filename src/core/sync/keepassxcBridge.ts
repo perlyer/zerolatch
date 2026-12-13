@@ -6,6 +6,7 @@ import {
   bytesToUtf8,
   randomBytes,
   utf8ToBytes,
+  wipeBytes,
 } from '../crypto/bytes';
 
 // --- Pure TypeScript RFC 7748 X25519 scalar multiplication ---
@@ -61,51 +62,59 @@ function clampScalar(k: Uint8Array): Uint8Array<ArrayBuffer> {
 }
 
 export function x25519(scalarBytes: Uint8Array, uBytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  if (scalarBytes.byteLength !== 32 || uBytes.byteLength !== 32) {
+    throw new Error('X25519 keys must be 32 bytes');
+  }
   const clamped = clampScalar(scalarBytes);
-  const k = decodeLittleEndian256(clamped);
-
   const uCopy = new Uint8Array(32);
-  uCopy.set(uBytes.subarray(0, 32));
-  uCopy[31] = (uCopy[31] ?? 0) & 127;
-  const u = decodeLittleEndian256(uCopy);
+  try {
+    const k = decodeLittleEndian256(clamped);
 
-  let x1 = u;
-  let x2 = 1n;
-  let z2 = 0n;
-  let x3 = u;
-  let z3 = 1n;
-  let swap = 0n;
+    uCopy.set(uBytes.subarray(0, 32));
+    uCopy[31] = (uCopy[31] ?? 0) & 127;
+    const u = decodeLittleEndian256(uCopy);
 
-  for (let t = 254; t >= 0; t--) {
-    const kt = (k >> BigInt(t)) & 1n;
-    swap ^= kt;
+    let x1 = u;
+    let x2 = 1n;
+    let z2 = 0n;
+    let x3 = u;
+    let z3 = 1n;
+    let swap = 0n;
+
+    for (let t = 254; t >= 0; t--) {
+      const kt = (k >> BigInt(t)) & 1n;
+      swap ^= kt;
+      if (swap) {
+        [x2, x3] = [x3, x2];
+        [z2, z3] = [z3, z2];
+      }
+      swap = kt;
+
+      const A = modP(x2 + z2);
+      const AA = modP(A * A);
+      const B = modP(x2 - z2);
+      const BB = modP(B * B);
+      const E = modP(AA - BB);
+      const C = modP(x3 + z3);
+      const D = modP(x3 - z3);
+      const DA = modP(D * A);
+      const CB = modP(C * B);
+      x3 = modP((DA + CB) * (DA + CB));
+      z3 = modP(x1 * modP((DA - CB) * (DA - CB)));
+      x2 = modP(AA * BB);
+      z2 = modP(E * modP(AA + A24 * E));
+    }
+
     if (swap) {
       [x2, x3] = [x3, x2];
       [z2, z3] = [z3, z2];
     }
-    swap = kt;
 
-    const A = modP(x2 + z2);
-    const AA = modP(A * A);
-    const B = modP(x2 - z2);
-    const BB = modP(B * B);
-    const E = modP(AA - BB);
-    const C = modP(x3 + z3);
-    const D = modP(x3 - z3);
-    const DA = modP(D * A);
-    const CB = modP(C * B);
-    x3 = modP((DA + CB) * (DA + CB));
-    z3 = modP(x1 * modP((DA - CB) * (DA - CB)));
-    x2 = modP(AA * BB);
-    z2 = modP(E * modP(AA + A24 * E));
+    return encodeLittleEndian256(modP(x2 * invP(z2)));
+  } finally {
+    wipeBytes(clamped);
+    wipeBytes(uCopy);
   }
-
-  if (swap) {
-    [x2, x3] = [x3, x2];
-    [z2, z3] = [z3, z2];
-  }
-
-  return encodeLittleEndian256(modP(x2 * invP(z2)));
 }
 
 const X25519_BASEPOINT = (() => {
@@ -150,9 +159,16 @@ export function naclBoxBeforeNm(
   mySecretKey: Uint8Array,
 ): Uint8Array<ArrayBuffer> {
   const shared = x25519(mySecretKey, theirPublicKey);
+  const sharedWords = bytesToUint32LE(shared);
   const outWords = new Uint32Array(8);
-  hsalsa(NACL_SIGMA, bytesToUint32LE(shared), ZERO_NONCE_16, outWords);
-  return uint32LEToBytes(outWords);
+  try {
+    hsalsa(NACL_SIGMA, sharedWords, ZERO_NONCE_16, outWords);
+    return uint32LEToBytes(outWords);
+  } finally {
+    wipeBytes(shared);
+    sharedWords.fill(0);
+    outWords.fill(0);
+  }
 }
 
 export function naclBoxSeal(
@@ -161,11 +177,18 @@ export function naclBoxSeal(
   theirPublicKey: Uint8Array,
   mySecretKey: Uint8Array,
 ): Uint8Array<ArrayBuffer> {
+  if (nonce24.byteLength !== 24) {
+    throw new Error('NaCl crypto_box nonce must be 24 bytes');
+  }
   const k = naclBoxBeforeNm(theirPublicKey, mySecretKey);
-  const sealed = xsalsa20poly1305(k, nonce24).encrypt(plaintext);
-  const out = new Uint8Array(new ArrayBuffer(sealed.byteLength));
-  out.set(sealed);
-  return out;
+  try {
+    const sealed = xsalsa20poly1305(k, nonce24).encrypt(plaintext);
+    const out = new Uint8Array(new ArrayBuffer(sealed.byteLength));
+    out.set(sealed);
+    return out;
+  } finally {
+    wipeBytes(k);
+  }
 }
 
 export function naclBoxOpen(
@@ -174,11 +197,18 @@ export function naclBoxOpen(
   theirPublicKey: Uint8Array,
   mySecretKey: Uint8Array,
 ): Uint8Array<ArrayBuffer> {
+  if (nonce24.byteLength !== 24) {
+    throw new Error('NaCl crypto_box nonce must be 24 bytes');
+  }
   const k = naclBoxBeforeNm(theirPublicKey, mySecretKey);
-  const opened = xsalsa20poly1305(k, nonce24).decrypt(ciphertext);
-  const out = new Uint8Array(new ArrayBuffer(opened.byteLength));
-  out.set(opened);
-  return out;
+  try {
+    const opened = xsalsa20poly1305(k, nonce24).decrypt(ciphertext);
+    const out = new Uint8Array(new ArrayBuffer(opened.byteLength));
+    out.set(opened);
+    return out;
+  } finally {
+    wipeBytes(k);
+  }
 }
 
 // --- KeePassXC Browser Native Messaging Client ---
@@ -278,6 +308,11 @@ export class KeePassXcBridgeClient {
     if (!this.port) {
       return Promise.reject(new Error('KeePassXC port is not open'));
     }
+    const existing = this.pending.get(action);
+    if (existing) {
+      this.pending.delete(action);
+      existing.reject(new Error(`Superseded KeePassXC request "${action}"`));
+    }
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(action);
@@ -294,7 +329,13 @@ export class KeePassXcBridgeClient {
           reject(e);
         },
       });
-      this.port!.postMessage(payload);
+      try {
+        this.port!.postMessage(payload);
+      } catch (err) {
+        clearTimeout(timer);
+        this.pending.delete(action);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
     });
   }
 
@@ -308,12 +349,13 @@ export class KeePassXcBridgeClient {
     }
 
     const nonce = randomBytes(24);
-    const sealed = naclBoxSeal(
-      utf8ToBytes(JSON.stringify(innerPayload)),
-      nonce,
-      this.serverPubKey,
-      this.clientSecKey,
-    );
+    const plainBytes = utf8ToBytes(JSON.stringify(innerPayload));
+    let sealed: Uint8Array<ArrayBuffer>;
+    try {
+      sealed = naclBoxSeal(plainBytes, nonce, this.serverPubKey, this.clientSecKey);
+    } finally {
+      wipeBytes(plainBytes);
+    }
 
     const resp = await this.sendRaw(action, {
       action,
@@ -335,7 +377,13 @@ export class KeePassXcBridgeClient {
       this.serverPubKey,
       this.clientSecKey,
     );
-    return JSON.parse(bytesToUtf8(opened)) as Record<string, unknown>;
+    try {
+      return JSON.parse(bytesToUtf8(opened)) as Record<string, unknown>;
+    } catch {
+      throw new Error('KeePassXC returned invalid JSON response');
+    } finally {
+      wipeBytes(opened);
+    }
   }
 
   async testOrAssociate(): Promise<{ databaseHash: string; id: string }> {
@@ -398,6 +446,10 @@ export class KeePassXcBridgeClient {
   }
 
   disconnect(): void {
+    for (const h of this.pending.values()) {
+      h.reject(new Error('KeePassXC bridge disconnected'));
+    }
+    this.pending.clear();
     this.port?.disconnect();
     this.port = null;
     this.serverPubKey = null;

@@ -21,7 +21,19 @@ export type ImportFormat =
   | 'bitwarden'
   | 'otpauth-list';
 
+const MAX_IMPORT_CHARS = 20 * 1024 * 1024; // 20 MB upper bound
+
+function assertImportSizeWithinBounds(content: string): void {
+  if (typeof content !== 'string') {
+    throw new TypeError('Import content must be a string');
+  }
+  if (content.length > MAX_IMPORT_CHARS) {
+    throw new Error('Import file is too large (maximum 20 MB)');
+  }
+}
+
 export function detectImportFormat(content: string, filename = ''): ImportFormat {
+  assertImportSizeWithinBounds(content);
   const trimmed = content.trim();
   const lowerName = filename.toLowerCase();
 
@@ -134,6 +146,7 @@ export async function importFromContent(
     filePassword?: string;
   } = {},
 ): Promise<{ format: ImportFormat; entries: OtpEntryDraft[] }> {
+  assertImportSizeWithinBounds(content);
   const format = options.format ?? detectImportFormat(content, options.filename);
   const password = options.password ?? options.filePassword;
 
@@ -141,13 +154,12 @@ export async function importFromContent(
     case 'zerolatch-envelope':
       return { format, entries: await importZeroLatchEnvelope(content, password) };
     case 'google-migration': {
-      const lines = content
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter((l) => l.toLowerCase().startsWith('otpauth-migration://'));
       const entries: OtpEntryDraft[] = [];
-      for (const line of lines) {
-        entries.push(...parseGoogleMigrationUri(line).entries);
+      for (const rawLine of content.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (line.toLowerCase().startsWith('otpauth-migration://')) {
+          entries.push(...parseGoogleMigrationUri(line).entries);
+        }
       }
       return { format, entries };
     }

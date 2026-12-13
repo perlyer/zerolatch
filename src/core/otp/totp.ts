@@ -1,15 +1,80 @@
 import { BRAND } from '../../config/brand';
-import { base32ToBytes } from '../crypto/base32';
-import { toArrayBuffer } from '../crypto/bytes';
+import { base32ToBytes, normalizeBase32 } from '../crypto/base32';
+import { wipeBytes } from '../crypto/bytes';
 import type { OtpAlgorithm, OtpKind } from '../types';
 
 const STEAM_ALPHABET = '23456789BCDFGHJKMNPQRTVWXY';
+const MAX_TOTP_KEY_CACHE_SIZE = 256;
 
 const HASH_ALG_MAP: Record<OtpAlgorithm, 'SHA-1' | 'SHA-256' | 'SHA-512'> = {
   SHA1: 'SHA-1',
   SHA256: 'SHA-256',
   SHA512: 'SHA-512',
 };
+
+const hmacKeyCache = new Map<string, Promise<CryptoKey>>();
+
+/**
+ * Clears cached WebCrypto HMAC CryptoKeys (e.g., on vault lock or test teardown).
+ */
+export function clearTotpKeyCache(): void {
+  hmacKeyCache.clear();
+}
+
+async function getOrImportHmacKey(
+  normalizedSecret: string,
+  algorithm: OtpAlgorithm,
+): Promise<CryptoKey> {
+  const hashName = HASH_ALG_MAP[algorithm];
+  if (!hashName) {
+    throw new Error(`Unsupported OTP algorithm: ${String(algorithm)}`);
+  }
+
+  const cacheKey = `${normalizedSecret}:${algorithm}`;
+  const cached = hmacKeyCache.get(cacheKey);
+  if (cached) {
+    // Refresh LRU position
+    hmacKeyCache.delete(cacheKey);
+    hmacKeyCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  const keyBytes = base32ToBytes(normalizedSecret);
+  if (keyBytes.byteLength === 0) {
+    throw new Error('OTP secret is empty');
+  }
+
+  const importPromise = (async () => {
+    try {
+      return await globalThis.crypto.subtle.importKey(
+        'raw',
+        keyBytes,
+        { name: 'HMAC', hash: { name: hashName } },
+        false,
+        ['sign'],
+      );
+    } finally {
+      wipeBytes(keyBytes);
+    }
+  })();
+
+  if (hmacKeyCache.size >= MAX_TOTP_KEY_CACHE_SIZE) {
+    const oldestKey = hmacKeyCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      hmacKeyCache.delete(oldestKey);
+    }
+  }
+  hmacKeyCache.set(cacheKey, importPromise);
+
+  try {
+    return await importPromise;
+  } catch (err) {
+    if (hmacKeyCache.get(cacheKey) === importPromise) {
+      hmacKeyCache.delete(cacheKey);
+    }
+    throw err;
+  }
+}
 
 export interface HotpOptions {
   algorithm?: OtpAlgorithm;
@@ -47,24 +112,21 @@ export async function generateHotp(
   const algorithm = options.algorithm ?? 'SHA1';
   const kind = options.kind ?? 'totp';
   const digits = kind === 'steam' ? 5 : (options.digits ?? 6);
+  const counterBigInt = typeof counter === 'bigint' ? counter : BigInt(counter);
+  if (counterBigInt < 0n) {
+    throw new RangeError('OTP counter must be non-negative');
+  }
 
-  const keyBytes = base32ToBytes(secretBase32);
-  if (keyBytes.byteLength === 0) {
+  const normalizedSecret = normalizeBase32(secretBase32);
+  if (normalizedSecret.length === 0) {
     throw new Error('OTP secret is empty');
   }
 
   const counterBuffer = new ArrayBuffer(8);
   const view = new DataView(counterBuffer);
-  view.setBigUint64(0, BigInt(counter), false);
+  view.setBigUint64(0, counterBigInt, false);
 
-  const hmacKey = await globalThis.crypto.subtle.importKey(
-    'raw',
-    toArrayBuffer(keyBytes),
-    { name: 'HMAC', hash: { name: HASH_ALG_MAP[algorithm] } },
-    false,
-    ['sign'],
-  );
-
+  const hmacKey = await getOrImportHmacKey(normalizedSecret, algorithm);
   const signature = await globalThis.crypto.subtle.sign('HMAC', hmacKey, counterBuffer);
   const hmac = new Uint8Array(signature);
   const offset = (hmac[hmac.length - 1] ?? 0) & 0x0f;
@@ -91,7 +153,7 @@ export async function generateHotp(
 }
 
 export function getTotpWindowInfo(period = 30, unixMs = Date.now()): TotpWindowInfo {
-  const safePeriod = period > 0 ? period : 30;
+  const safePeriod = Number.isFinite(period) && period > 0 ? period : 30;
   const periodMs = safePeriod * 1000;
   const unixSeconds = Math.floor(unixMs / 1000);
   const windowIndex = BigInt(Math.floor(unixSeconds / safePeriod));
@@ -129,8 +191,9 @@ export async function generateTotpWithGuard(
   options: TotpOptions = {},
   unixMs = Date.now(),
 ): Promise<GuardedTotpResult> {
-  const period = options.period ?? 30;
-  const info = getTotpWindowInfo(period, unixMs);
+  const rawPeriod = options.period ?? 30;
+  const safePeriod = Number.isFinite(rawPeriod) && rawPeriod > 0 ? rawPeriod : 30;
+  const info = getTotpWindowInfo(safePeriod, unixMs);
 
   if (info.shouldUseNextWindow) {
     const code = await generateHotp(secretBase32, info.windowIndex + 1n, options);
@@ -138,7 +201,7 @@ export async function generateTotpWithGuard(
       code,
       isNextWindow: true,
       waitMs: info.remainingMs,
-      remainingSeconds: period,
+      remainingSeconds: safePeriod,
     };
   }
 

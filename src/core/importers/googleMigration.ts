@@ -1,7 +1,11 @@
 import { base32ToBytes, bytesToBase32 } from '../crypto/base32';
-import { base64ToBytes, bytesToBase64, bytesToUtf8, utf8ToBytes } from '../crypto/bytes';
+import { base64ToBytes, bytesToBase64, bytesToUtf8, utf8ToBytes, wipeBytes } from '../crypto/bytes';
 import { parseIssuerAndAccount } from '../otp/labelParser';
 import type { OtpAlgorithm, OtpEntryDraft, OtpKind } from '../types';
+
+const MAX_MIGRATION_PAYLOAD_BYTES = 1024 * 1024; // 1 MiB
+const MAX_MIGRATION_ENTRIES = 10_000;
+const MAX_MIGRATION_BATCH_SIZE = 1_000;
 
 export interface GoogleMigrationPacket {
   entries: OtpEntryDraft[];
@@ -180,6 +184,9 @@ function decodeOtpParameters(bytes: Uint8Array): OtpEntryDraft | null {
 }
 
 export function decodeMigrationPayloadBytes(payloadBytes: Uint8Array): GoogleMigrationPacket {
+  if (payloadBytes.byteLength > MAX_MIGRATION_PAYLOAD_BYTES) {
+    throw new Error('Google migration payload exceeds maximum supported size');
+  }
   const reader = new BinaryReader(payloadBytes);
   const entries: OtpEntryDraft[] = [];
   let version = 1;
@@ -196,6 +203,9 @@ export function decodeMigrationPayloadBytes(payloadBytes: Uint8Array): GoogleMig
       case 1: {
         // repeated OtpParameters otp_parameters = 1
         if (wireType !== 2) throw new Error('Invalid wire type for otp_parameters');
+        if (entries.length >= MAX_MIGRATION_ENTRIES) {
+          throw new Error('Google migration payload exceeds maximum entry count');
+        }
         const entry = decodeOtpParameters(reader.readBytes());
         if (entry) entries.push(entry);
         break;
@@ -206,7 +216,7 @@ export function decodeMigrationPayloadBytes(payloadBytes: Uint8Array): GoogleMig
         break;
       case 3: // int32 batch_size = 3
         if (wireType !== 0) throw new Error('Invalid wire type for batch_size');
-        batchSize = Math.max(1, reader.readSignedVarint());
+        batchSize = Math.min(MAX_MIGRATION_BATCH_SIZE, Math.max(1, reader.readSignedVarint()));
         break;
       case 4: // int32 batch_index = 4
         if (wireType !== 0) throw new Error('Invalid wire type for batch_index');
@@ -231,7 +241,12 @@ export function parseGoogleMigrationUri(rawUri: string): GoogleMigrationPacket {
     throw new Error('URI must start with otpauth-migration://');
   }
 
-  const parsed = new URL(trimmed);
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Malformed otpauth-migration:// URI');
+  }
   const rawData = parsed.searchParams.get('data');
   if (!rawData) {
     throw new Error('Google Authenticator migration URI is missing "data" parameter');
@@ -239,16 +254,30 @@ export function parseGoogleMigrationUri(rawUri: string): GoogleMigrationPacket {
 
   // Handle URL-encoded or raw URL-safe Base64 cleanly.
   // URLSearchParams decodes '+' in query strings as ' ', so restore ' ' -> '+' before stripping whitespace.
-  const decodedParam = rawData.includes('%') ? decodeURIComponent(rawData) : rawData;
+  let decodedParam: string;
+  try {
+    decodedParam = rawData.includes('%') ? decodeURIComponent(rawData) : rawData;
+  } catch {
+    throw new Error('Invalid percent-encoding in Google migration URI data parameter');
+  }
   const standardB64 = decodedParam
     .replace(/ /g, '+')
     .replace(/-/g, '+')
     .replace(/_/g, '/')
     .replace(/[\r\n\t\s]+/g, '');
   const padLen = (4 - (standardB64.length % 4)) % 4;
-  const payloadBytes = base64ToBytes(standardB64 + '='.repeat(padLen));
+  let payloadBytes: Uint8Array<ArrayBuffer>;
+  try {
+    payloadBytes = base64ToBytes(standardB64 + '='.repeat(padLen));
+  } catch {
+    throw new Error('Invalid Base64 in Google migration URI data parameter');
+  }
 
-  return decodeMigrationPayloadBytes(payloadBytes);
+  try {
+    return decodeMigrationPayloadBytes(payloadBytes);
+  } finally {
+    wipeBytes(payloadBytes);
+  }
 }
 
 /**

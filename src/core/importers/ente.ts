@@ -16,13 +16,10 @@ interface EnteEncryptedExport {
 }
 
 export function parseOtpAuthLines(text: string): OtpEntryDraft[] {
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.toLowerCase().startsWith('otpauth://'));
-
   const out: OtpEntryDraft[] = [];
-  for (const line of lines) {
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line.toLowerCase().startsWith('otpauth://')) continue;
     try {
       out.push(parseOtpAuthUri(line));
     } catch {
@@ -78,9 +75,22 @@ export async function importEnteAuth(
     throw new Error('Password required to decrypt encrypted Ente Auth export');
   }
 
-  const salt = base64ToBytes(parsed.kdfParams.salt);
-  const nonce = base64ToBytes(parsed.encryptionNonce);
-  const ciphertext = base64ToBytes(parsed.encryptedData);
+  let salt: Uint8Array<ArrayBuffer>;
+  let nonce: Uint8Array<ArrayBuffer>;
+  let ciphertext: Uint8Array<ArrayBuffer>;
+  try {
+    salt = base64ToBytes(parsed.kdfParams.salt);
+    nonce = base64ToBytes(parsed.encryptionNonce);
+    ciphertext = base64ToBytes(parsed.encryptedData);
+  } catch {
+    throw new Error('Invalid base64 encoding in encrypted Ente Auth export');
+  }
+  if (nonce.byteLength !== 24) {
+    throw new Error('Invalid Ente Auth encryption nonce length');
+  }
+  if (salt.byteLength === 0) {
+    throw new Error('Invalid Ente Auth KDF salt');
+  }
 
   // Ente exports memLimit in bytes (e.g. 67108864 = 64 MiB); @noble/hashes expects KiB
   const rawMem = parsed.kdfParams.memLimit ?? 65536 * 1024;
@@ -88,9 +98,10 @@ export async function importEnteAuth(
   const ops = parsed.kdfParams.opsLimit ?? 3;
 
   const key = await deriveArgon2id(password, salt, { m: memKib, t: ops, p: 1 }, 32);
+  let plaintext: Uint8Array | null = null;
   try {
     const cipher = xchacha20poly1305(key, nonce);
-    const plaintext = cipher.decrypt(ciphertext);
+    plaintext = cipher.decrypt(ciphertext);
     const decoded = bytesToUtf8(plaintext);
     const drafts = parseOtpAuthLines(decoded);
     if (drafts.length === 0) {
@@ -103,6 +114,7 @@ export async function importEnteAuth(
     }
     throw new Error('Invalid password or corrupted Ente Auth export');
   } finally {
+    if (plaintext) wipeBytes(plaintext);
     wipeBytes(key);
   }
 }

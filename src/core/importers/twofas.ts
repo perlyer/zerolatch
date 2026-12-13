@@ -2,8 +2,8 @@ import { isValidBase32, normalizeBase32 } from '../crypto/base32';
 import {
   base64ToBytes,
   bytesToUtf8,
-  toArrayBuffer,
   utf8ToBytes,
+  wipeBytes,
 } from '../crypto/bytes';
 import { normalizeOtpAlgorithm } from '../otp/uri';
 import type { OtpEntryDraft, OtpKind } from '../types';
@@ -107,22 +107,38 @@ export async function importTwoFasJson(
     throw new Error('Unsupported 2FAS encrypted payload format');
   }
   const [cipherB64, saltB64, ivB64] = parts as [string, string, string];
-  const cipherBytes = base64ToBytes(cipherB64);
-  const saltBytes = base64ToBytes(saltB64);
-  const ivBytes = base64ToBytes(ivB64);
+  let cipherBytes: Uint8Array<ArrayBuffer>;
+  let saltBytes: Uint8Array<ArrayBuffer>;
+  let ivBytes: Uint8Array<ArrayBuffer>;
+  try {
+    cipherBytes = base64ToBytes(cipherB64);
+    saltBytes = base64ToBytes(saltB64);
+    ivBytes = base64ToBytes(ivB64);
+  } catch {
+    throw new Error('Invalid base64 encoding in encrypted .2fas payload');
+  }
+  if (saltBytes.byteLength === 0 || ivBytes.byteLength === 0 || cipherBytes.byteLength < 17) {
+    throw new Error('Corrupted 2FAS encrypted payload lengths');
+  }
 
-  const keyMaterial = await globalThis.crypto.subtle.importKey(
-    'raw',
-    toArrayBuffer(utf8ToBytes(password)),
-    'PBKDF2',
-    false,
-    ['deriveKey'],
-  );
+  const passwordBytes = utf8ToBytes(password);
+  let keyMaterial: CryptoKey;
+  try {
+    keyMaterial = await globalThis.crypto.subtle.importKey(
+      'raw',
+      passwordBytes,
+      'PBKDF2',
+      false,
+      ['deriveKey'],
+    );
+  } finally {
+    wipeBytes(passwordBytes);
+  }
 
   const aesKey = await globalThis.crypto.subtle.deriveKey(
     {
       name: 'PBKDF2',
-      salt: toArrayBuffer(saltBytes),
+      salt: saltBytes,
       iterations: 10_000,
       hash: 'SHA-256',
     },
@@ -135,19 +151,22 @@ export async function importTwoFasJson(
   let decrypted: ArrayBuffer;
   try {
     decrypted = await globalThis.crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: toArrayBuffer(ivBytes), tagLength: 128 },
+      { name: 'AES-GCM', iv: ivBytes, tagLength: 128 },
       aesKey,
-      toArrayBuffer(cipherBytes),
+      cipherBytes,
     );
   } catch {
     throw new Error('Invalid password for encrypted .2fas export');
   }
 
+  const decryptedBytes = new Uint8Array(decrypted);
   let services: TwoFasService[];
   try {
-    services = JSON.parse(bytesToUtf8(new Uint8Array(decrypted))) as TwoFasService[];
+    services = JSON.parse(bytesToUtf8(decryptedBytes)) as TwoFasService[];
   } catch {
     throw new Error('Decrypted 2FAS payload contains invalid JSON');
+  } finally {
+    wipeBytes(decryptedBytes);
   }
   if (!Array.isArray(services)) {
     throw new Error('Decrypted 2FAS payload is not a services array');

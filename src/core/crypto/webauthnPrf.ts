@@ -6,7 +6,6 @@ import {
   hexToBytes,
   randomBytes,
   toArrayBuffer,
-  utf8ToBytes,
 } from './bytes';
 
 interface PrfExtensionResults {
@@ -87,8 +86,12 @@ export async function registerWebAuthnPrfCredential(
         'Selected authenticator does not support the WebAuthn PRF extension (required for zero-knowledge key wrapping)',
       );
     }
-    const authResult = await evaluateWebAuthnPrf(credentialIdBase64Url, prfSalt);
-    first = authResult.buffer;
+    const prfOutput = await evaluateWebAuthnPrf(credentialIdBase64Url, prfSalt);
+    return {
+      credentialIdBase64Url,
+      prfSalt,
+      prfOutput,
+    };
   }
 
   return {
@@ -190,6 +193,5 @@ export async function authenticateWithStoredPrfSlots(
   // Ensure deterministic 32-byte buffer
   const out = new Uint8Array(new ArrayBuffer(first.byteLength));
   out.set(new Uint8Array(first));
-  void utf8ToBytes; // keep import clean if unused
   return { credentialIdBase64Url, prfOutput: out };
 }

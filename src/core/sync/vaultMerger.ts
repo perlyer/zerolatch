@@ -8,23 +8,46 @@ export interface MergeStats {
   deduplicatedBySecret: number;
 }
 
+function cloneSpace(space: AccountSpace): AccountSpace {
+  return {
+    ...space,
+    ...(space.syncProvider ? { syncProvider: { ...space.syncProvider } } : {}),
+  };
+}
+
+function cloneEntry(entry: OtpEntry, normalizedSecret?: string): OtpEntry {
+  return {
+    ...entry,
+    secretBase32: normalizedSecret ?? normalizeBase32(entry.secretBase32),
+    allowedDomains: [...(entry.allowedDomains ?? [])],
+    tags: [...(entry.tags ?? [])],
+  };
+}
+
+function makeCompositeKey(secretBase32: string, accountName: string): string {
+  return `${secretBase32}::${accountName.trim().toLowerCase()}`;
+}
+
 function mergeSpaces(localSpaces: AccountSpace[], remoteSpaces: AccountSpace[]): AccountSpace[] {
   const byId = new Map<string, AccountSpace>();
   for (const s of localSpaces) {
-    byId.set(s.id, structuredClone(s));
+    const existing = byId.get(s.id);
+    if (!existing || s.updatedAt > existing.updatedAt) {
+      byId.set(s.id, cloneSpace(s));
+    }
   }
 
   for (const remote of remoteSpaces) {
     const local = byId.get(remote.id);
     if (!local) {
-      byId.set(remote.id, structuredClone(remote));
+      byId.set(remote.id, cloneSpace(remote));
       continue;
     }
 
     if (remote.updatedAt > local.updatedAt) {
-      byId.set(remote.id, structuredClone(remote));
+      byId.set(remote.id, cloneSpace(remote));
     } else if (remote.updatedAt === local.updatedAt && remote.deletedAt && !local.deletedAt) {
-      byId.set(remote.id, structuredClone(remote));
+      byId.set(remote.id, cloneSpace(remote));
     }
   }
 
@@ -32,19 +55,23 @@ function mergeSpaces(localSpaces: AccountSpace[], remoteSpaces: AccountSpace[]):
 }
 
 function unionStrings(a: string[], b: string[]): string[] {
-  return Array.from(new Set([...a, ...b]));
+  if (b.length === 0) return [...a];
+  if (a.length === 0) return [...b];
+  const set = new Set(a);
+  for (const item of b) set.add(item);
+  return Array.from(set);
 }
 
 function mergeEntryFields(winner: OtpEntry, loser: OtpEntry): OtpEntry {
-  const merged = structuredClone(winner);
+  const merged = cloneEntry(winner, winner.secretBase32);
   if (merged.kind === 'hotp') {
     merged.counter = Math.max(winner.counter ?? 0, loser.counter ?? 0);
   }
   // Use winner's allowedDomains and tags when timestamps differ so removals propagate;
   // union only on equal-timestamp concurrent edits.
   if (!merged.deletedAt && winner.updatedAt === loser.updatedAt) {
-    merged.allowedDomains = unionStrings(winner.allowedDomains, loser.allowedDomains);
-    merged.tags = unionStrings(winner.tags, loser.tags);
+    merged.allowedDomains = unionStrings(winner.allowedDomains ?? [], loser.allowedDomains ?? []);
+    merged.tags = unionStrings(winner.tags ?? [], loser.tags ?? []);
   }
   return merged;
 }
@@ -70,78 +97,96 @@ export function mergeVaults(
   };
 
   for (const entry of local.entries) {
-    byId.set(entry.id, {
-      ...structuredClone(entry),
-      secretBase32: normalizeBase32(entry.secretBase32),
-    });
+    byId.set(entry.id, cloneEntry(entry));
   }
 
   // Index active local entries by normalized (secretBase32, accountName) to reconcile cross-device duplicates
   const compositeToId = new Map<string, string>();
   for (const entry of byId.values()) {
-    if (entry.deletedAt) continue;
-    const key = `${entry.secretBase32}::${entry.accountName.trim().toLowerCase()}`;
-    compositeToId.set(key, entry.id);
+    if (entry.deletedAt || !entry.secretBase32) continue;
+    const key = makeCompositeKey(entry.secretBase32, entry.accountName);
+    if (!compositeToId.has(key)) {
+      compositeToId.set(key, entry.id);
+    }
   }
 
   for (const rawRemote of remote.entries) {
-    const remoteEntry: OtpEntry = {
-      ...structuredClone(rawRemote),
-      secretBase32: normalizeBase32(rawRemote.secretBase32),
-    };
-
+    const remoteEntry = cloneEntry(rawRemote);
     const existingById = byId.get(remoteEntry.id);
+
     if (existingById) {
+      const prevCompositeKey = existingById.secretBase32
+        ? makeCompositeKey(existingById.secretBase32, existingById.accountName)
+        : null;
+
+      let nextEntry: OtpEntry;
       if (remoteEntry.updatedAt > existingById.updatedAt) {
-        byId.set(remoteEntry.id, mergeEntryFields(remoteEntry, existingById));
+        nextEntry = mergeEntryFields(remoteEntry, existingById);
         stats.updatedFromRemote++;
       } else if (
         remoteEntry.updatedAt === existingById.updatedAt &&
         remoteEntry.deletedAt &&
         !existingById.deletedAt
       ) {
-        byId.set(remoteEntry.id, structuredClone(remoteEntry));
+        nextEntry = remoteEntry;
         stats.updatedFromRemote++;
       } else {
-        byId.set(remoteEntry.id, mergeEntryFields(existingById, remoteEntry));
+        nextEntry = mergeEntryFields(existingById, remoteEntry);
         stats.keptLocal++;
+      }
+
+      byId.set(remoteEntry.id, nextEntry);
+
+      if (prevCompositeKey && compositeToId.get(prevCompositeKey) === remoteEntry.id) {
+        if (nextEntry.deletedAt) {
+          compositeToId.delete(prevCompositeKey);
+        } else {
+          const nextCompositeKey = nextEntry.secretBase32
+            ? makeCompositeKey(nextEntry.secretBase32, nextEntry.accountName)
+            : null;
+          if (nextCompositeKey && nextCompositeKey !== prevCompositeKey) {
+            compositeToId.delete(prevCompositeKey);
+            compositeToId.set(nextCompositeKey, remoteEntry.id);
+          }
+        }
       }
       continue;
     }
 
-    const compositeKey = `${remoteEntry.secretBase32}::${remoteEntry.accountName.trim().toLowerCase()}`;
-    const matchingId = compositeToId.get(compositeKey);
-    if (matchingId) {
-      const existingSameSecret = byId.get(matchingId)!;
-      if (remoteEntry.deletedAt && !existingSameSecret.deletedAt) {
+    const compositeKey = remoteEntry.secretBase32
+      ? makeCompositeKey(remoteEntry.secretBase32, remoteEntry.accountName)
+      : '';
+    const matchingId = compositeKey ? compositeToId.get(compositeKey) : undefined;
+    const existingSameSecret = matchingId ? byId.get(matchingId) : undefined;
+
+    if (existingSameSecret && !existingSameSecret.deletedAt) {
+      if (remoteEntry.deletedAt) {
         // Tombstone wins only if newer than local entry
         if (remoteEntry.updatedAt > existingSameSecret.updatedAt) {
-          byId.set(matchingId, {
+          byId.set(matchingId!, {
             ...existingSameSecret,
             deletedAt: remoteEntry.deletedAt,
             updatedAt: remoteEntry.updatedAt,
           });
+          compositeToId.delete(compositeKey);
           stats.updatedFromRemote++;
         } else {
           stats.deduplicatedBySecret++;
         }
-      } else if (!existingSameSecret.deletedAt) {
-        const winner =
-          remoteEntry.updatedAt > existingSameSecret.updatedAt
-            ? { ...remoteEntry, id: existingSameSecret.id }
-            : existingSameSecret;
-        const loser =
-          remoteEntry.updatedAt > existingSameSecret.updatedAt
-            ? existingSameSecret
-            : remoteEntry;
-        byId.set(matchingId, mergeEntryFields(winner, loser));
+      } else {
+        const remoteWins = remoteEntry.updatedAt > existingSameSecret.updatedAt;
+        const winner = remoteWins
+          ? { ...remoteEntry, id: existingSameSecret.id }
+          : existingSameSecret;
+        const loser = remoteWins ? existingSameSecret : remoteEntry;
+        byId.set(matchingId!, mergeEntryFields(winner, loser));
         stats.deduplicatedBySecret++;
       }
       continue;
     }
 
     byId.set(remoteEntry.id, remoteEntry);
-    if (!remoteEntry.deletedAt) {
+    if (!remoteEntry.deletedAt && compositeKey) {
       compositeToId.set(compositeKey, remoteEntry.id);
     }
     stats.addedFromRemote++;

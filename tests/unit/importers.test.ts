@@ -578,4 +578,40 @@ describe('Aegis, 2FAS, Ente, Proton & Bitwarden importers', () => {
     expect(imported.entries[0]?.accountName).toBe('active@dev.io');
     expect(imported.entries[0]?.algorithm).toBe('SHA256');
   });
+
+  it('enforces size bounds, filters non-web Bitwarden URI schemes, and guards malformed encrypted exports', async () => {
+    const oversized = 'A'.repeat(20 * 1024 * 1024 + 1);
+    expect(() => detectImportFormat(oversized)).toThrow(/too large/i);
+    await expect(importFromContent(oversized)).rejects.toThrow(/too large/i);
+
+    // Non-web schemes like androidapp:// must not enter allowedDomains
+    const bwWithAppUri = JSON.stringify({
+      encrypted: false,
+      items: [
+        {
+          name: 'MobileApp',
+          login: {
+            username: 'u@app.io',
+            totp: 'JBSWY3DPEHPK3PXP',
+            uris: [{ uri: 'androidapp://com.example.mobile' }, { uri: 'https://app.example.com' }],
+          },
+        },
+      ],
+    });
+    const bwEntries = importBitwardenJson(bwWithAppUri);
+    expect(bwEntries[0]?.allowedDomains).toEqual(['example.com']);
+
+    // Ente invalid nonce length
+    const badEnte = JSON.stringify({
+      kdfParams: { memLimit: 19456 * 1024, opsLimit: 2, salt: bytesToBase64(randomBytes(16)) },
+      encryptedData: bytesToBase64(randomBytes(32)),
+      encryptionNonce: bytesToBase64(randomBytes(12)),
+    });
+    await expect(importEnteAuth(badEnte, 'pw')).rejects.toThrow(/nonce length/i);
+
+    // Malformed percent-encoding in Google migration URI
+    expect(() => parseGoogleMigrationUri('otpauth-migration://offline?data=%ZZ')).toThrow(
+      /percent-encoding/i,
+    );
+  });
 });

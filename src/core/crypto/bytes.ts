@@ -11,8 +11,13 @@ export function bytesToUtf8(bytes: Uint8Array): string {
 }
 
 export function randomBytes(length: number): Uint8Array<ArrayBuffer> {
+  if (!Number.isInteger(length) || length < 0) {
+    throw new RangeError('randomBytes length must be a non-negative integer');
+  }
   const buf = new Uint8Array(new ArrayBuffer(length));
-  globalThis.crypto.getRandomValues(buf);
+  if (length > 0) {
+    globalThis.crypto.getRandomValues(buf);
+  }
   return buf;
 }
 
@@ -23,11 +28,11 @@ export function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 export function bytesToHex(bytes: Uint8Array): string {
-  let out = '';
+  const parts: string[] = [];
   for (let i = 0; i < bytes.length; i++) {
-    out += (bytes[i] ?? 0).toString(16).padStart(2, '0');
+    parts.push((bytes[i] ?? 0).toString(16).padStart(2, '0'));
   }
-  return out;
+  return parts.join('');
 }
 
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
@@ -43,13 +48,13 @@ export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
+  const chunks: string[] = [];
   const chunkSize = 0x8000;
   for (let i = 0; i < bytes.length; i += chunkSize) {
     const chunk = bytes.subarray(i, i + chunkSize);
-    binary += String.fromCharCode(...chunk);
+    chunks.push(String.fromCharCode(...chunk));
   }
-  return btoa(binary);
+  return btoa(chunks.join(''));
 }
 
 export function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {

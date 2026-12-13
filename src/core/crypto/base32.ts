@@ -29,7 +29,8 @@ export function base32ToBytes(input: string): Uint8Array<ArrayBuffer> {
 
   let bits = 0;
   let value = 0;
-  const bytes: number[] = [];
+  const out = new Uint8Array(new ArrayBuffer(Math.floor((normalized.length * 5) / 8)));
+  let offset = 0;
 
   for (let i = 0; i < normalized.length; i++) {
     const ch = normalized[i]!;
@@ -41,14 +42,12 @@ export function base32ToBytes(input: string): Uint8Array<ArrayBuffer> {
     bits += 5;
 
     if (bits >= 8) {
-      bytes.push((value >>> (bits - 8)) & 0xff);
+      out[offset++] = (value >>> (bits - 8)) & 0xff;
       bits -= 8;
     }
   }
 
-  const out = new Uint8Array(new ArrayBuffer(bytes.length));
-  out.set(bytes);
-  return out;
+  return offset === out.byteLength ? out : out.slice(0, offset);
 }
 
 export function bytesToBase32(bytes: Uint8Array, withPadding = false): string {

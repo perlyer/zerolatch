@@ -36,4 +36,16 @@ describe('KeePassXC Native Messaging NaCl crypto_box & X25519', () => {
     expect(snippet.manifestJson).toContain('chrome-extension://abcdefghijklmnop/');
     expect(snippet.paths.macos).toContain('org.keepassxc.keepassxc_browser.json');
   });
+
+  it('rejects invalid X25519 key lengths and invalid crypto_box nonce lengths', () => {
+    const client = generateBoxKeyPair();
+    const server = generateBoxKeyPair();
+    expect(() => x25519(new Uint8Array(16), server.publicKey)).toThrow(/32 bytes/i);
+    expect(() =>
+      naclBoxSeal(utf8ToBytes('hi'), new Uint8Array(12), server.publicKey, client.secretKey),
+    ).toThrow(/24 bytes/i);
+    expect(() =>
+      naclBoxOpen(utf8ToBytes('hi'), new Uint8Array(12), client.publicKey, server.secretKey),
+    ).toThrow(/24 bytes/i);
+  });
 });

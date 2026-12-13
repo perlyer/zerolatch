@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bytesToBase32 } from '../../src/core/crypto/base32';
 import {
+  clearTotpKeyCache,
   formatOtpCode,
   generateHotp,
   generateTotp,
@@ -175,5 +176,64 @@ describe('otpauth:// Steam & algorithm normalization', () => {
     expect(() =>
       parseOtpAuthUri('otpauth://totp/Acme:u?secret=JBSWY3DPEHPK3PXP&algorithm=MD5'),
     ).toThrow(/MD5/i);
+  });
+});
+
+describe('HMAC CryptoKey LRU cache & input validation', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    clearTotpKeyCache();
+  });
+
+  it('caches imported HMAC CryptoKeys per normalized secret+algorithm and clears on clearTotpKeyCache()', async () => {
+    clearTotpKeyCache();
+    const importSpy = vi.spyOn(globalThis.crypto.subtle, 'importKey');
+
+    const c1 = await generateTotp(SECRET_20, { algorithm: 'SHA1', digits: 6, period: 30 }, 59_000);
+    const c2 = await generateTotp('gezd gnbv-gy3t qojq gezd gnbv gy3t qojq', { algorithm: 'SHA1', digits: 6, period: 30 }, 89_000);
+    const c3 = await generateTotp(SECRET_20, { algorithm: 'SHA1', digits: 6, period: 30 }, 119_000);
+    expect(c1).toHaveLength(6);
+    expect(c2).toHaveLength(6);
+    expect(c3).toHaveLength(6);
+    expect(importSpy).toHaveBeenCalledTimes(1);
+
+    // Different algorithm uses distinct cache entry
+    await generateTotp(SECRET_20, { algorithm: 'SHA256', digits: 6, period: 30 }, 59_000);
+    expect(importSpy).toHaveBeenCalledTimes(2);
+
+    // Clearing cache forces fresh importKey
+    clearTotpKeyCache();
+    await generateTotp(SECRET_20, { algorithm: 'SHA1', digits: 6, period: 30 }, 59_000);
+    expect(importSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it('evicts oldest entries beyond 256-entry LRU limit and validates counter/period', async () => {
+    clearTotpKeyCache();
+    const importSpy = vi.spyOn(globalThis.crypto.subtle, 'importKey');
+
+    const makeSecret = (i: number) => {
+      const bytes = new Uint8Array(10);
+      bytes[0] = i & 0xff;
+      bytes[1] = (i >> 8) & 0xff;
+      return bytesToBase32(bytes);
+    };
+
+    const firstSecret = makeSecret(0);
+    await generateTotp(firstSecret, { algorithm: 'SHA1' }, 30_000);
+    expect(importSpy).toHaveBeenCalledTimes(1);
+
+    // Fill 256 more distinct keys -> evicts firstSecret
+    for (let i = 1; i <= 256; i++) {
+      await generateTotp(makeSecret(i), { algorithm: 'SHA1' }, 30_000);
+    }
+    expect(importSpy).toHaveBeenCalledTimes(257);
+
+    // Re-accessing firstSecret must re-import since it was evicted
+    await generateTotp(firstSecret, { algorithm: 'SHA1' }, 30_000);
+    expect(importSpy).toHaveBeenCalledTimes(258);
+
+    await expect(generateHotp(SECRET_20, -1)).rejects.toThrow(/non-negative/i);
+    const guarded = await generateTotpWithGuard(SECRET_20, { period: 0 }, 29_000);
+    expect(guarded.remainingSeconds).toBe(30);
   });
 });
