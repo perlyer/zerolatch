@@ -108,6 +108,7 @@ export function ApprovedSitesTab({
           value={originInput}
           onChange={(e) => setOriginInput(e.target.value)}
           placeholder="https://github.com"
+          aria-label={t.options.approvedSitesTitle}
           className={`min-w-[180px] flex-1 rounded-[8px] border bg-[var(--zl-bg)] px-3 py-2 text-xs focus:border-[var(--zl-accent)] focus:outline-none ${
             highlightedOrigin
               ? 'border-[var(--zl-accent)] ring-2 ring-[var(--zl-accent-glow)]'
@@ -133,7 +134,7 @@ export function ApprovedSitesTab({
               key={origin}
               className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-3 py-2"
             >
-              <span className="zl-tabular truncate text-xs font-medium">{origin}</span>
+              <span className="zl-tabular min-w-0 truncate text-xs font-medium">{origin}</span>
               <button
                 type="button"
                 disabled={busy}

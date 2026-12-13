@@ -73,5 +73,17 @@ describe('i18n browser locale detection & dictionary completeness', () => {
     expect(translateError(TRANSLATIONS.es, new Error('REAUTH_REQUIRED'))).toBe(
       TRANSLATIONS.es.errors.reauthRequired,
     );
+    expect(translateError(TRANSLATIONS.en, new Error('Re-authentication required'))).toBe(
+      TRANSLATIONS.en.errors.reauthRequired,
+    );
+    expect(translateError(TRANSLATIONS.en, new Error('HTTPS URL required'))).toBe(
+      TRANSLATIONS.en.errors.httpsRequired,
+    );
+    expect(
+      translateError(
+        TRANSLATIONS.en,
+        new Error('Drive upload failed (500): https://www.googleapis.com/upload'),
+      ),
+    ).toBe('Drive upload failed (500): https://www.googleapis.com/upload');
   });
 });

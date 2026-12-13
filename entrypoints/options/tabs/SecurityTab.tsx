@@ -308,6 +308,7 @@ export function SecurityTab({
                   onClick={() => void handleRemoveKeySlot(slot.slotId)}
                   className="rounded-[6px] p-1 text-[var(--zl-danger)] hover:bg-[var(--zl-danger-bg)] disabled:opacity-50"
                   title={t.common.delete}
+                  aria-label={t.common.delete}
                 >
                   <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                 </button>
@@ -324,6 +325,7 @@ export function SecurityTab({
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             placeholder={t.options.newPasswordPlaceholder}
+            aria-label={t.options.newPasswordPlaceholder}
             className="rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-3 py-2 text-xs focus:border-[var(--zl-accent)] focus:outline-none"
           />
           <input
@@ -331,6 +333,7 @@ export function SecurityTab({
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             placeholder={t.options.repeatPasswordPlaceholder}
+            aria-label={t.options.repeatPasswordPlaceholder}
             className="rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-3 py-2 text-xs focus:border-[var(--zl-accent)] focus:outline-none"
           />
           <Select

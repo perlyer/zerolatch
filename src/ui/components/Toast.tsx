@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, X, XCircle } from 'lucide-react';
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 export type ToastTone = 'success' | 'warning' | 'error';
 
@@ -53,28 +53,55 @@ export function ToastProvider({
   closeLabel?: string;
 }) {
   const [items, setItems] = useState<ToastItem[]>([]);
+  const timersRef = useRef<Map<string, number>>(new Map());
 
   const dismiss = useCallback((id: string) => {
+    const timer = timersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
     setItems((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
   }, []);
 
   const pushToast = useCallback(
     (tone: ToastTone, message: string) => {
       const id = crypto.randomUUID();
-      setItems((prev) => [
-        ...prev.filter((item) => !(item.tone === tone && item.message === message)).slice(-3),
-        { id, tone, message },
-      ]);
-      window.setTimeout(() => dismiss(id), 4200);
+      setItems((prev) => {
+        const filtered = prev.filter((item) => !(item.tone === tone && item.message === message));
+        const evicted = filtered.slice(0, Math.max(0, filtered.length - 3));
+        for (const old of evicted) {
+          const oldTimer = timersRef.current.get(old.id);
+          if (oldTimer !== undefined) {
+            window.clearTimeout(oldTimer);
+            timersRef.current.delete(old.id);
+          }
+        }
+        return [...filtered.slice(-3), { id, tone, message }];
+      });
+      const timer = window.setTimeout(() => dismiss(id), 4200);
+      timersRef.current.set(id, timer);
     },
     [dismiss],
   );
 
+  const contextValue = useMemo(() => ({ pushToast }), [pushToast]);
+
   return (
-    <ToastContext.Provider value={{ pushToast }}>
+    <ToastContext.Provider value={contextValue}>
       {children}
       <div
-        className="pointer-events-none fixed right-4 bottom-4 z-[90] flex w-[320px] flex-col gap-2"
+        className="pointer-events-none fixed right-4 bottom-4 z-[90] flex w-[min(320px,calc(100vw-2rem))] flex-col gap-2"
         aria-live="polite"
       >
         {items.map((item) => {

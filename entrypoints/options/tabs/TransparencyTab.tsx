@@ -23,7 +23,16 @@ export function TransparencyTab({ snapshot }: { snapshot: VaultSnapshotResponse 
   } | null>(null);
 
   useEffect(() => {
-    void chrome.permissions.getAll().then(setPermissions).catch(() => undefined);
+    let cancelled = false;
+    void chrome.permissions
+      .getAll()
+      .then((perms) => {
+        if (!cancelled) setPermissions(perms);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [snapshot.settings.approvedOrigins]);
 
   const runIntegrityCheck = async () => {
@@ -150,13 +159,13 @@ export function TransparencyTab({ snapshot }: { snapshot: VaultSnapshotResponse 
         <div className="zl-tabular space-y-1.5 text-[11px] text-[var(--zl-text-muted)]">
           <div>
             {t.options.permsApiLabel}{' '}
-            <span className="text-[var(--zl-text)]">
+            <span className="break-words text-[var(--zl-text)]">
               {permissions?.permissions?.length ? permissions.permissions.join(', ') : '—'}
             </span>
           </div>
           <div>
             {t.options.permsOriginsLabel}{' '}
-            <span className="text-[var(--zl-text)]">
+            <span className="break-all text-[var(--zl-text)]">
               {permissions?.origins?.length ? permissions.origins.join(', ') : t.options.onlyActiveTab}
             </span>
           </div>

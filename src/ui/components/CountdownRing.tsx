@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { BRAND } from '../../config/brand';
 
 interface CountdownRingProps {
@@ -8,7 +9,7 @@ interface CountdownRingProps {
   title?: string;
 }
 
-export function CountdownRing({
+export const CountdownRing = memo(function CountdownRing({
   remainingSeconds,
   period,
   progress,
@@ -33,7 +34,7 @@ export function CountdownRing({
       style={{ width: size, height: size }}
       title={resolvedTitle}
     >
-      <svg width={size} height={size} className="-rotate-90">
+      <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
         <circle
           cx={size / 2}
           cy={size / 2}
@@ -63,4 +64,4 @@ export function CountdownRing({
       </span>
     </div>
   );
-}
+});

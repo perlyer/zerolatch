@@ -7,7 +7,7 @@ import {
   Lock,
   Shield,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BRAND } from '../../src/config/brand';
 import { bytesToHex } from '../../src/core/crypto/bytes';
 import { authenticateWithStoredPrfSlots } from '../../src/core/crypto/webauthnPrf';
@@ -87,6 +87,8 @@ function OptionsShell() {
     snapshot?.settings.language ?? settings?.language ?? 'auto',
     (dict) => dict.options.pageTitle,
   );
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const navItems: Array<{ id: OptionsView; label: string; Icon: typeof Cloud }> = [
     { id: 'spaces', label: t.options.navSpaces, Icon: Cloud },
@@ -110,9 +112,20 @@ function OptionsShell() {
       setSettings(cfg);
       setSnapshot(snap);
     } catch (err) {
-      setLoadError(err instanceof Error ? translateError(t, err) : t.common.connectionFailed);
+      const dict = tRef.current;
+      setLoadError(err instanceof Error ? translateError(dict, err) : dict.common.connectionFailed);
     }
-  }, [t]);
+  }, []);
+
+  const handleLock = useCallback(async () => {
+    try {
+      await sendExtensionMessage({ type: 'LOCK_VAULT' });
+      await refresh();
+    } catch (err) {
+      const dict = tRef.current;
+      setLoadError(err instanceof Error ? translateError(dict, err) : dict.common.connectionFailed);
+    }
+  }, [refresh]);
 
   useEffect(() => {
     void refresh();
@@ -340,7 +353,7 @@ function OptionsShell() {
 
               <button
                 type="button"
-                onClick={() => void sendExtensionMessage({ type: 'LOCK_VAULT' }).then(refresh)}
+                onClick={() => void handleLock()}
                 className="rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] p-1.5 text-[var(--zl-text-muted)] hover:bg-[var(--zl-surface-hover)] hover:text-[var(--zl-text)] md:hidden"
                 title={t.common.lock}
                 aria-label={t.common.lock}
@@ -380,7 +393,7 @@ function OptionsShell() {
             </div>
             <button
               type="button"
-              onClick={() => void sendExtensionMessage({ type: 'LOCK_VAULT' }).then(refresh)}
+              onClick={() => void handleLock()}
               className="flex items-center gap-2 rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-2.5 py-2 text-xs font-medium text-[var(--zl-text-muted)] transition hover:bg-[var(--zl-surface-hover)] hover:text-[var(--zl-text)] active:scale-[0.985]"
             >
               <Lock className="h-3.5 w-3.5" strokeWidth={1.5} />
