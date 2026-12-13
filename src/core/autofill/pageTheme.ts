@@ -4,9 +4,9 @@
  */
 export function parseRgbLuminance(color: string | null | undefined): number | null {
   if (!color) return null;
-  const match = color.match(
-    /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+)%?)?\s*\)$/i,
-  );
+  const match = color
+    .trim()
+    .match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+)(%?))?\s*\)$/i);
   if (!match) return null;
 
   const r = Number(match[1]);
@@ -16,11 +16,11 @@ export function parseRgbLuminance(color: string | null | undefined): number | nu
   const alpha =
     rawAlpha === undefined
       ? 1
-      : color.includes('%')
+      : match[5] === '%'
         ? Number(rawAlpha) / 100
         : Number(rawAlpha);
 
-  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b) || alpha < 0.2) {
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b) || !Number.isFinite(alpha) || alpha < 0.2) {
     return null;
   }
 
@@ -100,9 +100,18 @@ export function detectPageTheme(
       }
     }
 
+    const styleCache = new Map<Element, CSSStyleDeclaration>();
+    const readStyle = (el: Element): CSSStyleDeclaration => {
+      const cached = styleCache.get(el);
+      if (cached) return cached;
+      const computed = view.getComputedStyle(el);
+      styleCache.set(el, computed);
+      return computed;
+    };
+
     for (const el of candidates) {
       try {
-        const bg = view.getComputedStyle(el).backgroundColor;
+        const bg = readStyle(el).backgroundColor;
         const theme = classifyBackgroundColor(bg);
         if (theme !== null) {
           return theme;
@@ -120,7 +129,7 @@ export function detectPageTheme(
 
     for (const el of schemeElements) {
       try {
-        const scheme = view.getComputedStyle(el).colorScheme?.toLowerCase() ?? '';
+        const scheme = readStyle(el).colorScheme?.toLowerCase() ?? '';
         if (scheme.includes('dark') && !scheme.includes('light')) return 'dark';
         if (scheme.includes('light') && !scheme.includes('dark')) return 'light';
       } catch {

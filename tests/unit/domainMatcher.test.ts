@@ -202,4 +202,21 @@ describe('Anti-phishing eTLD+1 domainMatcher', () => {
     expect(isDomainMatch('http://[::1]:8080/mfa', ['::1'])).toBe(true);
     expect(isDomainMatch('http://[::1]:8080/mfa', ['[::1]'])).toBe(true);
   });
+
+  it('ignores non-ASCII email addresses in accountName so email domains never false-match', () => {
+    expect(
+      doesEntryMatchPage('https://yandex.ru/auth', {
+        issuer: 'Unknown Service',
+        accountName: 'иван@yandex.ru',
+        allowedDomains: [],
+      }),
+    ).toBe(false);
+    expect(
+      doesEntryMatchPage('https://passport.yandex.ru/auth', {
+        issuer: 'Unknown Service',
+        accountName: '(иван@yandex.ru)',
+        allowedDomains: [],
+      }),
+    ).toBe(false);
+  });
 });

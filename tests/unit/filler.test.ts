@@ -146,4 +146,28 @@ describe('2FA Input Filler', () => {
     input.remove();
     await expect(fillOtpTarget(target!, '123456')).rejects.toThrow(/disconnected/i);
   });
+
+  it('aborts sequential fallback cleanly if a segmented cell becomes disabled during async paste wait', async () => {
+    document.body.innerHTML = `
+      <form>
+        <div class="grid">
+          <input maxlength="1" inputmode="numeric" />
+          <input maxlength="1" inputmode="numeric" />
+          <input maxlength="1" inputmode="numeric" />
+          <input maxlength="1" inputmode="numeric" />
+          <input maxlength="1" inputmode="numeric" />
+          <input maxlength="1" inputmode="numeric" />
+        </div>
+      </form>
+    `;
+    const inputs = Array.from(document.querySelectorAll('input'));
+    inputs[0]!.addEventListener('paste', () => {
+      setTimeout(() => {
+        inputs[2]!.disabled = true;
+      }, 5);
+    });
+
+    const [target] = detectOtpTargets(document);
+    await expect(fillOtpTarget(target!, '123456')).rejects.toThrow(/disabled/i);
+  });
 });

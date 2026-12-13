@@ -53,16 +53,7 @@ export function normalizeDomainEntry(domainOrUrl: string): string | null {
   return parsed.domain.toLowerCase();
 }
 
-/**
- * Anti-phishing strict domain match:
- * - Only HTTPS pages (or HTTP localhost/127.0.0.1 for local SSO testing)
- * - Exact eTLD+1 match via tldts (`github.com` matches `gist.github.com`,
- *   strictly rejects `github.com.evil.org` and `mygithub.com`).
- */
-export function isDomainMatch(pageUrl: string, allowedDomains: string[]): boolean {
-  const pageEtld = extractEtldPlusOne(pageUrl);
-  if (!pageEtld) return false;
-
+function matchesNormalizedEtld(pageEtld: string, allowedDomains: string[]): boolean {
   for (const rawAllowed of allowedDomains) {
     const allowedEtld = normalizeDomainEntry(rawAllowed);
     if (allowedEtld && allowedEtld === pageEtld) {
@@ -72,6 +63,42 @@ export function isDomainMatch(pageUrl: string, allowedDomains: string[]): boolea
   return false;
 }
 
+/**
+ * Anti-phishing strict domain match:
+ * - Only HTTPS pages (or HTTP localhost/127.0.0.1 for local SSO testing)
+ * - Exact eTLD+1 match via tldts (`github.com` matches `gist.github.com`,
+ *   strictly rejects `github.com.evil.org` and `mygithub.com`).
+ */
+export function isDomainMatch(pageUrl: string, allowedDomains: string[]): boolean {
+  const pageEtld = extractEtldPlusOne(pageUrl);
+  if (!pageEtld) return false;
+  return matchesNormalizedEtld(pageEtld, allowedDomains);
+}
+
+interface CompiledIssuerMatcher {
+  key: string;
+  parenKey: string;
+  prefixBoundaryRe: RegExp;
+  normalizedDomains: string[];
+}
+
+const COMPILED_ISSUER_MATCHERS: CompiledIssuerMatcher[] = Object.entries(
+  ISSUER_DOMAIN_DIRECTORY,
+).map(([key, domains]) => {
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const normalizedDomains: string[] = [];
+  for (const d of domains) {
+    const normalized = normalizeDomainEntry(d);
+    if (normalized) normalizedDomains.push(normalized);
+  }
+  return {
+    key,
+    parenKey: `(${key})`,
+    prefixBoundaryRe: new RegExp(`^${escapedKey}(?:[\\s._-]|$)`),
+    normalizedDomains,
+  };
+});
+
 export function suggestDomainsForIssuer(issuer: string): string[] {
   const clean = issuer.trim().toLowerCase();
   if (!clean) return [];
@@ -79,13 +106,15 @@ export function suggestDomainsForIssuer(issuer: string): string[] {
   const matched = new Set<string>();
   const compact = clean.replace(/[^a-z0-9]/g, '');
 
-  for (const [key, domains] of Object.entries(ISSUER_DOMAIN_DIRECTORY)) {
-    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const prefixBoundaryRe = new RegExp(`^${escapedKey}(?:[\\s._-]|$)`);
-    if (clean === key || compact === key || prefixBoundaryRe.test(clean) || clean.includes(`(${key})`)) {
-      for (const d of domains) {
-        const normalized = normalizeDomainEntry(d);
-        if (normalized) matched.add(normalized);
+  for (const entry of COMPILED_ISSUER_MATCHERS) {
+    if (
+      clean === entry.key ||
+      compact === entry.key ||
+      entry.prefixBoundaryRe.test(clean) ||
+      clean.includes(entry.parenKey)
+    ) {
+      for (const normalized of entry.normalizedDomains) {
+        matched.add(normalized);
       }
     }
   }
@@ -99,7 +128,7 @@ export function suggestDomainsForIssuer(issuer: string): string[] {
   return Array.from(matched);
 }
 
-const EMAIL_TOKEN_RE = /\b[^\s@]+@[^\s@]+\.[^\s@]+\b/g;
+const EMAIL_TOKEN_RE = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
 
 /**
  * Extracts normalized eTLD+1 domain tokens from an account label while ignoring
@@ -146,17 +175,17 @@ export function doesEntryMatchPage(
   pageUrl: string,
   entry: { issuer: string; accountName?: string; allowedDomains: string[] },
 ): boolean {
+  const pageEtld = extractEtldPlusOne(pageUrl);
+  if (!pageEtld) return false;
+
   if (entry.allowedDomains.length > 0) {
-    return isDomainMatch(pageUrl, entry.allowedDomains);
+    return matchesNormalizedEtld(pageEtld, entry.allowedDomains);
   }
 
   const suggested = suggestDomainsForIssuer(entry.issuer);
   if (suggested.length > 0) {
-    return isDomainMatch(pageUrl, suggested);
+    return matchesNormalizedEtld(pageEtld, suggested);
   }
-
-  const pageEtld = extractEtldPlusOne(pageUrl);
-  if (!pageEtld) return false;
 
   const sld = parseDomain(pageEtld).domainWithoutSuffix?.toLowerCase();
   if (!sld || sld.length < 3) return false;
@@ -174,7 +203,7 @@ export function doesEntryMatchPage(
   if (entry.accountName) {
     const accountDomains = extractDomainsFromAccountLabel(entry.accountName);
     if (accountDomains.length > 0) {
-      return isDomainMatch(pageUrl, accountDomains);
+      return matchesNormalizedEtld(pageEtld, accountDomains);
     }
 
     const isGenericIssuer =

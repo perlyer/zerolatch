@@ -1,12 +1,20 @@
-import {
-  BarcodeDetector,
-  prepareZXingModule,
-} from 'barcode-detector/ponyfill';
+import type { BarcodeDetector as BarcodeDetectorInstance } from 'barcode-detector/ponyfill';
 
-export type QrImageSource = Parameters<BarcodeDetector['detect']>[0];
+export type QrImageSource = Parameters<BarcodeDetectorInstance['detect']>[0];
 
 let moduleConfigured = false;
-let detectorPromise: Promise<BarcodeDetector> | null = null;
+let detectorPromise: Promise<BarcodeDetectorInstance> | null = null;
+let ponyfillPromise: Promise<typeof import('barcode-detector/ponyfill')> | null = null;
+
+function loadBarcodeDetectorPonyfill(): Promise<typeof import('barcode-detector/ponyfill')> {
+  if (!ponyfillPromise) {
+    ponyfillPromise = import('barcode-detector/ponyfill').catch((err) => {
+      ponyfillPromise = null;
+      throw err;
+    });
+  }
+  return ponyfillPromise;
+}
 
 function resolveLocalWasmUrl(): string {
   if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
@@ -15,8 +23,9 @@ function resolveLocalWasmUrl(): string {
   return '/wasm/zxing_reader.wasm';
 }
 
-export function ensureLocalQrWasm(wasmUrl = resolveLocalWasmUrl()): void {
+export async function ensureLocalQrWasm(wasmUrl = resolveLocalWasmUrl()): Promise<void> {
   if (moduleConfigured) return;
+  const { prepareZXingModule } = await loadBarcodeDetectorPonyfill();
   prepareZXingModule({
     overrides: {
       locateFile: (path: string) => {
@@ -30,10 +39,16 @@ export function ensureLocalQrWasm(wasmUrl = resolveLocalWasmUrl()): void {
   moduleConfigured = true;
 }
 
-async function getQrDetector(): Promise<BarcodeDetector> {
+async function getQrDetector(): Promise<BarcodeDetectorInstance> {
   if (!detectorPromise) {
-    ensureLocalQrWasm();
-    detectorPromise = Promise.resolve(new BarcodeDetector({ formats: ['qr_code'] }));
+    detectorPromise = (async () => {
+      const { BarcodeDetector } = await loadBarcodeDetectorPonyfill();
+      await ensureLocalQrWasm();
+      return new BarcodeDetector({ formats: ['qr_code'] });
+    })().catch((err) => {
+      detectorPromise = null;
+      throw err;
+    });
   }
   return detectorPromise;
 }

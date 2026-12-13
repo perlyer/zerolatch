@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { detectOtpTargets } from '../../src/core/autofill/detector';
 
 describe('2FA DOM Detector', () => {
@@ -325,5 +325,73 @@ describe('2FA DOM Detector', () => {
       expect(targets[0].input.id).toBe('totp-otp');
       expect(targets[1].input.id).toBe('sms-otp');
     }
+  });
+
+  it('rejects autocomplete="current-password"/"new-password" and password fields inside 2FA-mentioned forms', () => {
+    document.body.innerHTML = `
+      <form>
+        <p>Two-factor authentication is enabled on your account</p>
+        <input id="login-pw" type="password" name="password" autocomplete="current-password" maxlength="8" />
+        <input id="new-pw" type="password" autocomplete="new-password" inputmode="numeric" />
+      </form>
+    `;
+    expect(detectOtpTargets(document)).toHaveLength(0);
+  });
+
+  it('prefers nearest [role="dialog"] over an outer wrapper <form> for context text', () => {
+    document.body.innerHTML = `
+      <form id="outer-aspnet-form">
+        <p>Welcome to the portal dashboard</p>
+        <div role="dialog">
+          <h2>Authenticator verification</h2>
+          <input id="modal-otp" type="text" inputmode="numeric" maxlength="6" />
+        </div>
+      </form>
+    `;
+    const targets = detectOtpTargets(document);
+    expect(targets).toHaveLength(1);
+    expect(targets[0]?.contextText).toContain('Authenticator verification');
+    expect(targets[0]?.contextText).not.toContain('portal dashboard');
+  });
+
+  it('skips getComputedStyle when no eligible OTP input types exist and caches ancestor styles per pass', () => {
+    const styleSpy = vi.spyOn(window, 'getComputedStyle');
+
+    document.body.innerHTML = `
+      <form>
+        <input type="checkbox" name="remember" />
+        <input type="email" name="email" />
+        <input type="hidden" name="csrf" value="abc" />
+        <input type="submit" value="Continue" />
+      </form>
+    `;
+    expect(detectOtpTargets(document)).toHaveLength(0);
+    expect(styleSpy).not.toHaveBeenCalled();
+
+    // Shared wrapper hierarchy across 6 segmented inputs should not re-query ancestors per input
+    document.body.innerHTML = `
+      <div id="wrap-outer">
+        <div id="wrap-inner">
+          <form>
+            <p>Enter 6-digit authenticator code</p>
+            <div class="grid">
+              <input maxlength="1" inputmode="numeric" />
+              <input maxlength="1" inputmode="numeric" />
+              <input maxlength="1" inputmode="numeric" />
+              <input maxlength="1" inputmode="numeric" />
+              <input maxlength="1" inputmode="numeric" />
+              <input maxlength="1" inputmode="numeric" />
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    styleSpy.mockClear();
+    const targets = detectOtpTargets(document);
+    expect(targets).toHaveLength(1);
+    const queriedEls = styleSpy.mock.calls.map((call) => call[0]);
+    expect(new Set(queriedEls).size).toBe(queriedEls.length);
+
+    styleSpy.mockRestore();
   });
 });

@@ -31,8 +31,9 @@ function hasNonEmptyHostInput(anchorEl?: Element | null): boolean {
   const active = document.activeElement;
   if (
     active instanceof HTMLInputElement &&
-    anchorEl?.parentElement &&
-    anchorEl.parentElement.contains(active) &&
+    anchorEl &&
+    ((anchorEl.parentElement && anchorEl.parentElement.contains(active)) ||
+      (anchorEl.closest('form') !== null && anchorEl.closest('form') === active.closest('form'))) &&
     active.value.trim().length > 0
   ) {
     return true;
@@ -59,7 +60,13 @@ export function AutofillWidget({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [filling, setFilling] = useState(false);
   const [approvedNow, setApprovedNow] = useState(isOriginApproved);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const activeCandidate = candidates[selectedIndex] ?? candidates[0];
+  const showCountdown = Boolean(!locked && activeCandidate && activeCandidate.kind !== 'hotp');
+  const activePeriod =
+    activeCandidate?.period && activeCandidate.period > 0 ? activeCandidate.period : 30;
+  const [remainingSeconds, setRemainingSeconds] = useState(() =>
+    getTotpWindowInfo(activePeriod, Date.now()).remainingSeconds,
+  );
   const [rect, setRect] = useState(anchorRect);
   const [widgetHeight, setWidgetHeight] = useState(220);
 
@@ -101,15 +108,28 @@ export function AutofillWidget({
     });
   }, [candidates]);
 
-  const activeCandidate = candidates[selectedIndex] ?? candidates[0];
-  const showCountdown = Boolean(!locked && activeCandidate && activeCandidate.kind !== 'hotp');
-
   useEffect(() => {
     if (!showCountdown) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 250);
-    return () => window.clearInterval(id);
-  }, [showCountdown]);
+    let timerId: number | null = null;
+    let cancelled = false;
+
+    const tick = () => {
+      if (cancelled) return;
+      const now = Date.now();
+      const next = getTotpWindowInfo(activePeriod, now).remainingSeconds;
+      setRemainingSeconds((prev) => (prev === next ? prev : next));
+      const msToNextSecond = 1000 - (now % 1000);
+      timerId = window.setTimeout(tick, msToNextSecond + 5);
+    };
+
+    tick();
+    return () => {
+      cancelled = true;
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, [showCountdown, activePeriod]);
 
   useEffect(() => {
     setApprovedNow(isOriginApproved);
@@ -123,7 +143,15 @@ export function AutofillWidget({
     }
     const updateRect = () => {
       const r = anchorEl.getBoundingClientRect();
-      setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+      setRect((prev) =>
+        prev &&
+        prev.top === r.top &&
+        prev.left === r.left &&
+        prev.width === r.width &&
+        prev.height === r.height
+          ? prev
+          : { top: r.top, left: r.left, width: r.width, height: r.height },
+      );
     };
     updateRect();
     window.addEventListener('scroll', updateRect, true);
@@ -189,7 +217,7 @@ export function AutofillWidget({
         userNavigatedRef.current = true;
         setSelectedIndex((prev) => (prev - 1 + candidates.length) % candidates.length);
       } else if (e.key === 'Enter') {
-        if (statusMessage || filling) return;
+        if (e.isComposing || statusMessage || filling) return;
         if (!userNavigatedRef.current && hasNonEmptyHostInput(anchorEl)) return;
         e.preventDefault();
         e.stopPropagation();
@@ -201,7 +229,7 @@ export function AutofillWidget({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [locked, candidates.length, selectedIndex, statusMessage, filling, anchorEl, handleChoose, onDismiss]);
 
-  // Dismiss on outside pointerdown (ignoring clicks inside the widget or its shadow host)
+  // Dismiss on outside pointerdown (ignoring clicks inside the widget, its shadow host, or target input)
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
@@ -209,6 +237,9 @@ export function AutofillWidget({
         target instanceof Element &&
         target.tagName.toLowerCase() === BRAND.shadowHostTag.toLowerCase()
       ) {
+        return;
+      }
+      if (anchorEl && target && (anchorEl === target || anchorEl.contains(target))) {
         return;
       }
       if (
@@ -223,7 +254,7 @@ export function AutofillWidget({
 
     window.addEventListener('pointerdown', onPointerDown, true);
     return () => window.removeEventListener('pointerdown', onPointerDown, true);
-  }, [onDismiss]);
+  }, [anchorEl, onDismiss]);
 
   const computeTopPos = (): number => {
     if (!rect) return 16;
@@ -244,8 +275,7 @@ export function AutofillWidget({
     ? Math.max(12, Math.min(window.innerWidth - 332, rect.left))
     : Math.max(12, window.innerWidth - 344);
 
-  const windowInfo = getTotpWindowInfo(activeCandidate?.period ?? 30, nowMs);
-  const isExpiringSoon = windowInfo.remainingSeconds <= 5;
+  const isExpiringSoon = remainingSeconds <= 5;
 
   return (
     <div
@@ -269,12 +299,12 @@ export function AutofillWidget({
       >
         <div className="flex items-center gap-2">
           <ZeroLatchLogo size={24} />
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
             <span className="text-[12px] font-semibold">ZeroLatch</span>
             {etldPlusOne && (
               <span
                 style={{ color: 'var(--zls-text-muted, var(--zl-text-muted))' }}
-                className="text-[11px]"
+                className="max-w-[140px] truncate text-[11px]"
               >
                 {etldPlusOne}
               </span>
@@ -300,7 +330,7 @@ export function AutofillWidget({
               }
               className="zl-tabular rounded-[6px] border px-1.5 py-0.5 text-[10px] font-medium"
             >
-              {windowInfo.remainingSeconds}
+              {remainingSeconds}
               {t.qrModal.secondsSuffix}
             </span>
           )}
@@ -460,7 +490,11 @@ export function AutofillWidget({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 void onApproveOrigin()
-                  .then(() => setApprovedNow(true))
+                  .then(() => {
+                    if (mountedRef.current) {
+                      setApprovedNow(true);
+                    }
+                  })
                   .catch(() => undefined);
               }}
               style={{

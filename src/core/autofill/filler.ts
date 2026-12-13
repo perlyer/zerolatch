@@ -103,6 +103,7 @@ async function fillSegmentedInputs(inputs: HTMLInputElement[], code: string): Pr
     const cell = inputs[i]!;
     const ch = code[i] ?? '';
     if (!ch) break;
+    assertFillableInput(cell);
     cell.focus();
     setNativeInputValue(cell, ch);
     resetReactValueTracker(cell);
