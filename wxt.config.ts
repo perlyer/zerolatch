@@ -73,6 +73,59 @@ export default defineConfig({
     },
   }),
   hooks: {
+    'vite:build:extendConfig'(entrypoints, config) {
+      // Only split chunks for multi-entrypoint ESM builds (options, popup, module background).
+      // Single-entrypoint IIFE content scripts (autofill.content) must stay self-contained.
+      if (config.build?.lib || entrypoints.length <= 1) return;
+
+      config.build ??= {};
+      config.build.rolldownOptions ??= {};
+      const existingOutput = config.build.rolldownOptions.output;
+      if (Array.isArray(existingOutput)) return;
+
+      config.build.rolldownOptions.output = {
+        ...existingOutput,
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-ui',
+              test: /node_modules[\\/](?:@radix-ui|lucide-react|@floating-ui)[\\/]/,
+              priority: 25,
+            },
+            {
+              name: 'vendor-qr',
+              test: /node_modules[\\/](?:barcode-detector|zxing-wasm|uqr)[\\/]/,
+              priority: 25,
+            },
+            {
+              name: 'vendor-tldts',
+              test: /node_modules[\\/](?:tldts|tldts-core)[\\/]/,
+              priority: 25,
+            },
+            {
+              name: 'vendor-crypto',
+              test: /node_modules[\\/]@noble[\\/]/,
+              priority: 25,
+            },
+            {
+              name: 'i18n',
+              test: /[\\/]src[\\/]core[\\/]i18n[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'domain-matcher',
+              test: /[\\/]src[\\/]core[\\/]autofill[\\/](?:domainMatcher|domainDirectory)/,
+              priority: 15,
+            },
+          ],
+        },
+      };
+    },
     'build:manifestGenerated'(_wxt, manifest) {
       // Enforce Zero-Scare Install: never promote runtime content-script matches to install-time host_permissions
       delete manifest.host_permissions;

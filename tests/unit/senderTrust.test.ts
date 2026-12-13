@@ -57,6 +57,91 @@ describe('Service Worker Sender Trust Boundary', () => {
         EXT_BASE,
       ),
     ).toBe(false);
+
+    // Rejects subframes, empty/sandboxed origins, malformed base URLs, and host-prefix lookalikes
+    expect(
+      isTrustedExtensionSender(
+        {
+          id: EXT_ID,
+          url: `${EXT_BASE}options.html`,
+          frameId: 1,
+        },
+        EXT_ID,
+        EXT_BASE,
+      ),
+    ).toBe(false);
+
+    expect(
+      isTrustedExtensionSender(
+        {
+          id: EXT_ID,
+          url: `${EXT_BASE}popup.html`,
+          origin: '',
+        },
+        EXT_ID,
+        EXT_BASE,
+      ),
+    ).toBe(false);
+
+    expect(
+      isTrustedExtensionSender(
+        {
+          id: EXT_ID,
+          url: `${EXT_BASE}popup.html`,
+          origin: 'null',
+        },
+        EXT_ID,
+        EXT_BASE,
+      ),
+    ).toBe(false);
+
+    expect(
+      isTrustedExtensionSender(
+        {
+          id: EXT_ID,
+          url: `chrome-extension://${EXT_ID}.evil.example/popup.html`,
+        },
+        EXT_ID,
+        `chrome-extension://${EXT_ID}`,
+      ),
+    ).toBe(false);
+
+    expect(
+      isTrustedExtensionSender(
+        {
+          id: EXT_ID,
+          url: 'https://evil.example/popup.html',
+        },
+        EXT_ID,
+        'https://evil.example/',
+      ),
+    ).toBe(false);
+  });
+
+  it('rejects negative or non-integer tab IDs in content senders', () => {
+    expect(
+      validateContentSender(
+        {
+          id: EXT_ID,
+          url: 'https://github.com/sessions/two-factor',
+          frameId: 0,
+          tab: { id: -1, url: 'https://github.com/sessions/two-factor' },
+        },
+        EXT_ID,
+      ).ok,
+    ).toBe(false);
+
+    expect(
+      validateContentSender(
+        {
+          id: EXT_ID,
+          url: 'https://github.com/sessions/two-factor',
+          frameId: 0,
+          tab: { id: 1.5, url: 'https://github.com/sessions/two-factor' },
+        },
+        EXT_ID,
+      ).ok,
+    ).toBe(false);
   });
 
   it('permits top-frame HTTPS with matching url and origin, and blocks non-top, missing frameId, or mismatched/sandboxed frames', () => {

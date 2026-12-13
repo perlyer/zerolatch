@@ -14,9 +14,16 @@ export interface MinimalSender {
  * Note: extension pages opened as browser tabs (like options.html) DO carry `sender.tab`,
  * so we allow `sender.tab` ONLY when `sender.tab.url` also starts with `extensionOrigin`.
  */
-function extractExtensionOrigin(urlStr: string): string {
-  const u = new URL(urlStr);
-  return `${u.protocol}//${u.host}`.toLowerCase();
+function extractExtensionOrigin(urlStr: string): string | null {
+  try {
+    const u = new URL(urlStr);
+    if (u.protocol !== 'chrome-extension:' && u.protocol !== 'moz-extension:') {
+      return null;
+    }
+    return `${u.protocol}//${u.host}`.toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
 export function isTrustedExtensionSender(
@@ -25,15 +32,29 @@ export function isTrustedExtensionSender(
   extensionBaseUrl: string,
 ): boolean {
   if (!runtimeId || sender.id !== runtimeId) return false;
-  if (!sender.url || !sender.url.startsWith(extensionBaseUrl)) return false;
 
   const expectedOrigin = extractExtensionOrigin(extensionBaseUrl);
-  if (sender.origin && sender.origin.toLowerCase() !== expectedOrigin) {
+  if (!expectedOrigin) return false;
+
+  if (!sender.url || !sender.url.startsWith(extensionBaseUrl)) return false;
+  if (extractExtensionOrigin(sender.url) !== expectedOrigin) return false;
+
+  // Reject non-top frames embedded in extension pages (allow undefined for popup/worker)
+  if (typeof sender.frameId === 'number' && sender.frameId !== 0) {
+    return false;
+  }
+
+  // Reject sandboxed ('null'), empty, or mismatched origins when populated by the browser
+  if (sender.origin !== undefined && sender.origin.toLowerCase() !== expectedOrigin) {
     return false;
   }
 
   if (sender.tab) {
-    if (!sender.tab.url || !sender.tab.url.startsWith(extensionBaseUrl)) {
+    if (
+      !sender.tab.url ||
+      !sender.tab.url.startsWith(extensionBaseUrl) ||
+      extractExtensionOrigin(sender.tab.url) !== expectedOrigin
+    ) {
       return false;
     }
   }
@@ -58,7 +79,7 @@ export function validateContentSender(
   }
   const tabId = sender.tab?.id;
   const tabUrl = sender.tab?.url;
-  if (typeof tabId !== 'number' || !tabUrl) {
+  if (typeof tabId !== 'number' || !Number.isInteger(tabId) || tabId < 0 || !tabUrl) {
     return { ok: false, error: 'Missing sender tab context' };
   }
 
