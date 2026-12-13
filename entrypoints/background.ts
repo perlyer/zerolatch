@@ -19,7 +19,7 @@ import {
   unlockEnvelopeWithPrf,
   verifyEnvelopeIntegrity,
 } from '../src/core/crypto/envelope';
-import { KDF_PROFILES } from '../src/core/crypto/kdf';
+import { KDF_PROFILES, terminateKdfWorker } from '../src/core/crypto/kdf';
 import type {
   CapturedQrPreviewResponse,
   ContentToBgMessage,
@@ -35,7 +35,7 @@ import {
   validateContentSender,
 } from '../src/core/messaging/senderTrust';
 import { applyDeduplicatedImport, previewDeduplication } from '../src/core/otp/deduplicator';
-import { generateHotp, generateTotpWithGuard } from '../src/core/otp/totp';
+import { clearTotpKeyCache, generateHotp, generateTotpWithGuard } from '../src/core/otp/totp';
 import { parseOtpAuthUri } from '../src/core/otp/uri';
 import { decodeQrFromDataUrlRegion } from '../src/core/qr/scanner';
 import {
@@ -362,6 +362,8 @@ async function ensureSyncAlarm(): Promise<void> {
 
 async function lockVault(): Promise<void> {
   clearUnlockedVaultCache();
+  clearTotpKeyCache();
+  terminateKdfWorker();
   cachedHmacKey = null;
   await clearSessionVault();
   await chrome.alarms.clear(BRAND.autolockAlarmName);

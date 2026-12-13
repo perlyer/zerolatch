@@ -1,6 +1,6 @@
 {
   "name": "zerolatch",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Zero-knowledge, zero-backend 2FA authenticator & smart autofill browser extension (Manifest V3)",
   "private": true,
   "type": "module",

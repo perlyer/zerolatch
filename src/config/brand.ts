@@ -1,7 +1,7 @@
 export const BRAND = {
   name: 'ZeroLatch',
   slug: 'zerolatch',
-  version: '0.1.0',
+  version: '0.1.1',
   githubUrl: 'https://github.com/perlyer/zerolatch',
   storagePrefix: 'zerolatch_',
   vaultKey: 'zerolatch_vault_v2',
