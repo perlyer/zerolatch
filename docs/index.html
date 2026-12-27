@@ -142,8 +142,9 @@
     .tour-tab:hover { background: var(--bg-elevated); color: var(--text-primary); }
     .tour-tab[aria-selected="true"] { background: var(--accent-soft); border-color: var(--border-accent); color: #e0f2fe; }
     .tour-panel { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 18px; box-shadow: var(--shadow-card); max-width: 1020px; margin: 0 auto; }
-    .tour-media { border-radius: 12px; overflow: hidden; border: 1px solid var(--border-hairline); background: var(--bg-canvas); line-height: 0; }
-    .tour-media img { width: 100%; height: auto; display: block; }
+    .tour-media { display: grid; align-items: center; border-radius: 12px; overflow: hidden; border: 1px solid var(--border-hairline); background: var(--bg-canvas); line-height: 0; }
+    .tour-slide { grid-area: 1 / 1; width: 100%; height: auto; display: block; opacity: 0; pointer-events: none; transition: opacity 150ms ease; }
+    .tour-slide.is-active { opacity: 1; pointer-events: auto; }
     .tour-caption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 24px; padding: 16px 6px 4px; }
     .tour-caption h3 { margin: 0; font-size: 17px; }
     .tour-caption p { margin: 0; font-size: 14px; color: var(--text-secondary); max-width: 650px; }
@@ -283,7 +284,7 @@
         </div>
 
         <div class="hero-shot">
-          <img src="./assets/hero-dark.png" width="1280" height="680" alt="ZeroLatch popup vault, account-aware inline autofill widget, and 1-click QR enrollment toast inside an isolated ShadowRoot" />
+          <img src="./assets/hero-dark.webp" width="1280" height="680" fetchpriority="high" decoding="async" alt="ZeroLatch popup vault, account-aware inline autofill widget, and 1-click QR enrollment toast inside an isolated ShadowRoot" />
         </div>
       </div>
     </section>
@@ -305,7 +306,10 @@
 
         <div class="tour-panel" id="tour-panel" role="tabpanel" aria-labelledby="tab-dark">
           <div class="tour-media">
-            <img id="tour-img" src="./assets/hero-dark.png" width="1280" height="680" alt="ZeroLatch dark mode popup and ShadowRoot autofill widget" />
+            <img class="tour-slide is-active" data-slide="dark" src="./assets/hero-dark.webp" width="1280" height="680" decoding="async" alt="ZeroLatch dark mode popup and ShadowRoot autofill widget" />
+            <img class="tour-slide" data-slide="light" src="./assets/hero-light.webp" width="1280" height="680" decoding="async" alt="ZeroLatch light mode popup and inline autofill widget" />
+            <img class="tour-slide" data-slide="sync" src="./assets/options-sync.webp" width="1200" height="820" decoding="async" alt="ZeroLatch Spaces &amp; Sync view with per-space encrypted Google Drive backup" />
+            <img class="tour-slide" data-slide="audit" src="./assets/security-audit.webp" width="1200" height="820" decoding="async" alt="ZeroLatch live Security Audit tab showing RAM session state and permissions" />
           </div>
           <div class="tour-caption">
             <h3 id="tour-cap-title">Popup &amp; Autofill (Dark)</h3>
@@ -618,9 +622,9 @@
         var s = slides[id];
         if (!s) return;
         currentSlide = id;
-        var img = document.getElementById("tour-img");
-        img.src = s.src;
-        img.alt = currentLang === "ru" ? s.altRu : s.altEn;
+        document.querySelectorAll(".tour-slide").forEach(function (el) {
+          el.classList.toggle("is-active", el.getAttribute("data-slide") === id);
+        });
         document.getElementById("tour-cap-title").textContent = currentLang === "ru" ? s.titleRu : s.titleEn;
         document.getElementById("tour-cap-desc").textContent = currentLang === "ru" ? s.descRu : s.descEn;
         document.getElementById("tour-panel").setAttribute("aria-labelledby", "tab-" + id);
@@ -642,12 +646,22 @@
           var k = el.getAttribute("data-i18n-html");
           if (dict[k]) el.innerHTML = dict[k];
         });
+        document.querySelectorAll(".tour-slide").forEach(function (el) {
+          var s = slides[el.getAttribute("data-slide")];
+          if (s) el.alt = lang === "ru" ? s.altRu : s.altEn;
+        });
         document.querySelectorAll(".lang-btn").forEach(function (btn) {
           btn.setAttribute("aria-pressed", btn.getAttribute("data-lang") === lang ? "true" : "false");
         });
         applySlide(currentSlide);
         try { localStorage.setItem("zl-site-lang", lang); } catch (e) {}
       }
+
+      window.addEventListener("load", function () {
+        document.querySelectorAll(".tour-slide").forEach(function (el) {
+          if (el.decode) el.decode().catch(function () {});
+        });
+      });
 
       document.querySelectorAll(".tour-tab").forEach(function (btn) {
         btn.addEventListener("click", function () { applySlide(btn.getAttribute("data-slide")); });
