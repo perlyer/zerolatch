@@ -3,13 +3,15 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ZeroLatch — Zero-Knowledge 2FA Authenticator &amp; Smart Autofill Chrome Extension (MV3)</title>
+  <title>ZeroLatch — Zero-Knowledge 2FA Authenticator &amp; Smart Autofill Extension (MV3)</title>
   <meta name="description" content="Zero-knowledge, zero-backend 2FA TOTP, HOTP &amp; Steam Guard authenticator and smart autofill extension for Chrome, Brave, Edge &amp; Arc. Argon2id + AES-256-GCM, Passkey WebAuthn PRF, offline WASM QR scan, and SLSA reproducible builds." />
   <link rel="canonical" href="https://perlyer.github.io/zerolatch/" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-32.png" />
+  <meta name="theme-color" content="#080d18" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://perlyer.github.io/zerolatch/" />
   <meta property="og:title" content="ZeroLatch — Zero-Knowledge 2FA Authenticator &amp; Autofill Extension" />
-  <meta property="og:description" content="Offline-first Manifest V3 2FA vault with Argon2id + AES-256-GCM encryption, Passkey unlock, isolated ShadowRoot autofill, and Aegis/2FAS/Ente/Google Auth import." />
+  <meta property="og:description" content="Offline-first Manifest V3 2FA vault with Argon2id + AES-256-GCM encryption, Passkey unlock, closed ShadowRoot autofill, and Aegis/2FAS/Ente/Google Auth import." />
   <meta property="og:image" content="https://perlyer.github.io/zerolatch/og-preview.png" />
   <meta property="og:image:width" content="1280" />
   <meta property="og:image:height" content="640" />
@@ -24,10 +26,10 @@
     "name": "ZeroLatch",
     "operatingSystem": "Chrome, Brave, Edge, Arc (Manifest V3)",
     "applicationCategory": "SecurityApplication",
-    "softwareVersion": "0.1.0",
+    "softwareVersion": "0.1.1",
     "license": "https://opensource.org/licenses/MIT",
     "url": "https://perlyer.github.io/zerolatch/",
-    "downloadUrl": "https://github.com/perlyer/zerolatch/releases/latest",
+    "downloadUrl": "https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe",
     "codeRepository": "https://github.com/perlyer/zerolatch",
     "offers": {
       "@type": "Offer",
@@ -37,75 +39,646 @@
   }
   </script>
   <style>
-    :root { --bg: #080d18; --card: #0f172a; --border: rgba(255,255,255,0.1); --text: #f8fafc; --muted: #94a3b8; --accent: #0ea5e9; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: radial-gradient(900px 420px at 50% -120px, rgba(14,165,233,0.18), transparent 70%), var(--bg); color: var(--text); line-height: 1.6; }
-    .wrap { max-width: 980px; margin: 0 auto; padding: 48px 20px 64px; }
-    .badge { display: inline-block; font-size: 13px; font-weight: 600; color: #bae6fd; background: rgba(14,165,233,0.12); border: 1px solid rgba(14,165,233,0.34); padding: 4px 12px; border-radius: 999px; }
-    h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.1; letter-spacing: -0.03em; margin: 16px 0 14px; }
-    .lead { font-size: 18px; color: #cbd5e1; max-width: 740px; margin: 0 0 26px; }
-    .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 34px; }
-    .btn { display: inline-flex; align-items: center; padding: 12px 20px; border-radius: 10px; font-weight: 600; text-decoration: none; font-size: 15px; }
-    .btn-primary { background: var(--accent); color: #031522; }
-    .btn-secondary { background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--border); }
-    .hero-img { width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(0,0,0,0.5); margin-bottom: 40px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 40px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
-    .card h2 { font-size: 17px; margin: 0 0 8px; }
-    .card p { font-size: 14px; color: var(--muted); margin: 0; }
-    h2.sec { font-size: 24px; margin: 36px 0 14px; letter-spacing: -0.02em; }
-    details { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; margin-bottom: 10px; }
-    summary { font-weight: 600; cursor: pointer; }
-    details p { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
-    footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-    footer a { color: #cbd5e1; text-decoration: none; }
+    :root {
+      color-scheme: dark;
+      --bg-canvas: #080d18;
+      --bg-surface: #0f172a;
+      --bg-elevated: #162036;
+      --bg-chrome: rgba(9, 14, 26, 0.84);
+      --bg-input: rgba(6, 10, 19, 0.9);
+      --bg-hover: rgba(255, 255, 255, 0.06);
+      --bg-active: rgba(255, 255, 255, 0.1);
+      --border-hairline: rgba(148, 163, 184, 0.1);
+      --border-subtle: rgba(148, 163, 184, 0.15);
+      --border-strong: rgba(148, 163, 184, 0.25);
+      --border-accent: rgba(56, 189, 248, 0.38);
+      --text-primary: #f8fafc;
+      --text-secondary: rgba(226, 232, 240, 0.74);
+      --text-muted: rgba(148, 163, 184, 0.82);
+      --accent: #2563eb;
+      --accent-hover: #3b82f6;
+      --accent-sky: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.12);
+      --ok: #10b981;
+      --ok-soft: rgba(16, 185, 129, 0.12);
+      --ok-border: rgba(16, 185, 129, 0.34);
+      --btn-primary-bg: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+      --btn-primary-hover: linear-gradient(180deg, #60a5fa 0%, #3b82f6 100%);
+      --btn-primary-border: rgba(186, 230, 253, 0.36);
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+      --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --shadow-card: 0 14px 40px rgba(0, 0, 0, 0.42), inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+      --shadow-frame: 0 28px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(148, 163, 184, 0.16), 0 0 90px rgba(56, 189, 248, 0.12);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; background: var(--bg-canvas); }
+    body {
+      margin: 0; font-family: var(--font-sans); font-size: 15px; line-height: 1.6; color: var(--text-primary);
+      background:
+        radial-gradient(980px 460px at 50% -140px, rgba(37, 99, 235, 0.24), transparent 72%),
+        radial-gradient(640px 360px at 84% 18%, rgba(16, 185, 129, 0.08), transparent 70%),
+        var(--bg-canvas);
+      -webkit-font-smoothing: antialiased; overflow-x: hidden;
+    }
+    a { color: inherit; }
+    code, pre { font-family: var(--font-mono); }
+    .wrap { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    /* Header */
+    .site-header { position: sticky; top: 0; z-index: 40; background: var(--bg-chrome); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); border-bottom: 1px solid var(--border-hairline); }
+    .nav-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 62px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-family: var(--font-display); font-weight: 700; font-size: 18px; letter-spacing: -0.02em; flex-shrink: 0; }
+    .brand img { width: 28px; height: 28px; border-radius: 7px; display: block; }
+    .ver-pill { font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: #bae6fd; background: var(--accent-soft); border: 1px solid var(--border-accent); border-radius: 999px; padding: 2px 8px; line-height: 1.4; }
+    .nav-links { display: flex; align-items: center; gap: 4px; }
+    .nav-links a { text-decoration: none; font-size: 13.5px; font-weight: 500; color: var(--text-secondary); padding: 6px 11px; border-radius: 7px; transition: background 120ms ease, color 120ms ease; }
+    .nav-links a:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .nav-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .lang-toggle { display: inline-flex; align-items: center; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 2px; gap: 2px; }
+    .lang-btn { border: 0; background: transparent; color: var(--text-muted); font-family: var(--font-sans); font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+    .lang-btn:hover { color: var(--text-primary); }
+    .lang-btn[aria-pressed="true"] { background: var(--bg-elevated); color: var(--text-primary); }
+    .nav-gh { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border-subtle); }
+    .nav-gh:hover { background: var(--bg-active); border-color: var(--border-strong); }
+
+    /* Buttons */
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; font-weight: 600; font-size: 14.5px; padding: 11px 20px; border-radius: 10px; border: 1px solid transparent; cursor: pointer; transition: transform 90ms ease, background 120ms ease; white-space: nowrap; }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary { background: var(--btn-primary-bg); border-color: var(--btn-primary-border); color: #f8fafc; box-shadow: 0 8px 24px rgba(37, 99, 235, 0.36), inset 0 1px 0 rgba(224, 242, 254, 0.3); }
+    .btn-primary:hover { background: var(--btn-primary-hover); }
+    .btn-secondary { background: rgba(255, 255, 255, 0.055); border-color: var(--border-subtle); color: var(--text-primary); }
+    .btn-secondary:hover { background: var(--bg-active); border-color: var(--border-strong); }
+
+    /* Hero */
+    .hero { padding: 64px 0 40px; text-align: center; }
+    .hero-badge { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: #bae6fd; background: var(--accent-soft); border: 1px solid var(--border-accent); padding: 5px 14px; border-radius: 999px; margin-bottom: 22px; }
+    .hero-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+    h1 { margin: 0 auto 18px; max-width: 860px; font-family: var(--font-display); font-size: clamp(34px, 5.2vw, 56px); line-height: 1.07; letter-spacing: -0.035em; font-weight: 700; }
+    .lead { margin: 0 auto 28px; max-width: 720px; font-size: clamp(16px, 2vw, 18.5px); line-height: 1.55; color: var(--text-secondary); }
+    .hero-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 34px; }
+    .stats-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; max-width: 840px; margin: 0 auto 38px; }
+    .stat { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px 12px; }
+    .stat-val { font-family: var(--font-display); font-size: 19px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; }
+    .stat-val .accent { color: #38bdf8; }
+    .stat-val .mint { color: #34d399; }
+    .stat-lbl { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .hero-shot { border-radius: var(--radius-lg); overflow: hidden; background: var(--bg-surface); box-shadow: var(--shadow-frame); line-height: 0; max-width: 1060px; margin: 0 auto; }
+    .hero-shot img { width: 100%; height: auto; display: block; }
+
+    /* Sections */
+    section { padding: 64px 0 0; }
+    .sec-head { max-width: 690px; margin: 0 auto 32px; text-align: center; }
+    .sec-eyebrow { font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: #38bdf8; margin-bottom: 8px; }
+    .sec-head h2 { margin: 0 0 10px; font-family: var(--font-display); font-size: clamp(26px, 3.6vw, 34px); letter-spacing: -0.03em; line-height: 1.15; }
+    .sec-head p { margin: 0; color: var(--text-secondary); font-size: 15.5px; }
+
+    /* Tour */
+    .tour-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 20px; }
+    .tour-tab { border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-secondary); font-family: var(--font-sans); font-size: 13.5px; font-weight: 600; padding: 9px 14px; border-radius: 9px; cursor: pointer; transition: background 120ms ease, color 120ms ease, border-color 120ms ease; }
+    .tour-tab:hover { background: var(--bg-elevated); color: var(--text-primary); }
+    .tour-tab[aria-selected="true"] { background: var(--accent-soft); border-color: var(--border-accent); color: #e0f2fe; }
+    .tour-panel { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 18px; box-shadow: var(--shadow-card); max-width: 1020px; margin: 0 auto; }
+    .tour-media { border-radius: 12px; overflow: hidden; border: 1px solid var(--border-hairline); background: var(--bg-canvas); line-height: 0; }
+    .tour-media img { width: 100%; height: auto; display: block; }
+    .tour-caption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 24px; padding: 16px 6px 4px; }
+    .tour-caption h3 { margin: 0; font-size: 17px; }
+    .tour-caption p { margin: 0; font-size: 14px; color: var(--text-secondary); max-width: 650px; }
+
+    /* Features */
+    .feat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 22px; box-shadow: var(--shadow-card); transition: border-color 140ms ease, transform 140ms ease; }
+    .card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .feat-icon { width: 36px; height: 36px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; background: var(--accent-soft); border: 1px solid var(--border-accent); color: #38bdf8; margin-bottom: 14px; }
+    .feat-icon.ok { background: var(--ok-soft); border-color: var(--ok-border); color: #34d399; }
+    .card h3 { margin: 0 0 8px; font-size: 16.5px; }
+    .card p { margin: 0; font-size: 14px; color: var(--text-secondary); line-height: 1.55; }
+    .card code { font-size: 12.5px; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border-hairline); padding: 1px 5px; border-radius: 5px; color: #e0f2fe; }
+
+    /* Migration badges */
+    .fmt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .fmt-card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 22px; box-shadow: var(--shadow-card); }
+    .fmt-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .fmt-head h3 { margin: 0; font-size: 17px; }
+    .fmt-tag { font-family: var(--font-mono); font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; color: #6ee7b7; background: var(--ok-soft); border: 1px solid var(--ok-border); }
+    .badge-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .ext { font-family: var(--font-mono); font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 7px; background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: var(--text-primary); }
+    .fmt-note { margin: 0; font-size: 13.5px; color: var(--text-secondary); }
+
+    /* Install */
+    .inst-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .inst-card { display: flex; flex-direction: column; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 26px 24px; box-shadow: var(--shadow-card); }
+    .inst-card.rec { border-color: var(--border-accent); box-shadow: 0 14px 40px rgba(37, 99, 235, 0.18), inset 0 0.5px 0 rgba(186, 230, 253, 0.14); }
+    .inst-tag { font-family: var(--font-mono); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #6ee7b7; margin-bottom: 8px; }
+    .inst-card h3 { margin: 0 0 8px; font-size: 19px; }
+    .inst-card p { margin: 0 0 18px; font-size: 14px; color: var(--text-secondary); }
+    .inst-actions { margin-top: auto; display: flex; flex-wrap: wrap; gap: 10px; }
+
+    .terminal { margin-top: 18px; background: #050811; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; box-shadow: var(--shadow-card); }
+    .term-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: #0c1222; border-bottom: 1px solid var(--border-hairline); }
+    .term-title { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }
+    .terminal pre { margin: 0; padding: 16px 18px; overflow-x: auto; font-size: 13px; line-height: 1.6; color: #e2e8f0; }
+    .term-cmd { color: #38bdf8; }
+    .copy-btn { font-family: var(--font-sans); font-size: 12px; font-weight: 600; color: var(--text-secondary); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 4px 10px; cursor: pointer; flex-shrink: 0; }
+    .copy-btn:hover { background: var(--bg-active); color: var(--text-primary); }
+    .copy-btn.copied { color: #6ee7b7; border-color: var(--ok-border); background: var(--ok-soft); }
+
+    /* FAQ */
+    .faq-list { max-width: 820px; margin: 0 auto; }
+    details { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 16px 20px; margin-bottom: 10px; }
+    details[open] { border-color: var(--border-strong); }
+    summary { font-weight: 600; font-size: 15px; cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: "+"; font-family: var(--font-mono); font-size: 18px; color: #38bdf8; line-height: 1; }
+    details[open] summary::after { content: "−"; }
+    details p { margin: 12px 0 0; font-size: 14px; color: var(--text-secondary); line-height: 1.6; }
+
+    /* Footer */
+    footer { margin-top: 72px; padding: 26px 0 42px; border-top: 1px solid var(--border-hairline); }
+    .footer-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; font-size: 13.5px; color: var(--text-muted); }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
+    footer a { color: var(--text-secondary); text-decoration: none; }
+    footer a:hover { color: var(--text-primary); }
+
+    @media (max-width: 960px) {
+      .feat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .nav-links { display: none; }
+    }
+    @media (max-width: 640px) {
+      .wrap { padding: 0 16px; }
+      .hero { padding-top: 40px; }
+      section { padding-top: 48px; }
+      .stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .feat-grid, .fmt-grid, .inst-grid { grid-template-columns: 1fr; }
+      .hero-cta .btn { width: 100%; }
+      .tour-panel { padding: 12px; }
+    }
   </style>
 </head>
 <body>
-  <main class="wrap">
-    <span class="badge">Chrome · Brave · Edge · Arc · Manifest V3 · Zero Backend</span>
-    <h1>ZeroLatch</h1>
-    <p class="lead">Zero-knowledge, zero-backend 2FA authenticator (TOTP, HOTP &amp; Steam Guard) with isolated ShadowRoot autofill, Argon2id + AES-256-GCM vault encryption, and Passkey WebAuthn PRF unlock.</p>
-    <div class="cta">
-      <a class="btn btn-primary" href="https://github.com/perlyer/zerolatch/releases/latest">Download Release (v0.1.0)</a>
-      <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch">View on GitHub</a>
-      <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch/blob/main/README.ru.md">Русская версия</a>
+  <header class="site-header">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top" aria-label="ZeroLatch home">
+        <img src="./assets/logo.png" width="28" height="28" alt="ZeroLatch logo" />
+        <span>ZeroLatch</span>
+        <span class="ver-pill">v0.1.1</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#tour" data-i18n="nav_tour">Tour</a>
+        <a href="#security" data-i18n="nav_sec">Security</a>
+        <a href="#migration" data-i18n="nav_mig">Migration</a>
+        <a href="#install" data-i18n="nav_install">Install</a>
+        <a href="#faq" data-i18n="nav_faq">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="true">EN</button>
+          <button type="button" class="lang-btn" data-lang="ru" aria-pressed="false">RU</button>
+        </div>
+        <a class="nav-gh" href="https://github.com/perlyer/zerolatch" rel="noopener">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+          <span>GitHub</span>
+        </a>
+      </div>
     </div>
-    <img class="hero-img" src="./og-preview.png" alt="ZeroLatch zero-knowledge 2FA Chrome extension preview" width="1280" height="640" />
+  </header>
 
-    <section class="grid" aria-label="Highlights">
-      <div class="card">
-        <h2>Argon2id + AES-256-GCM Vault</h2>
-        <p>Ciphertext lives only in TRUSTED_CONTEXTS, unlocked DEKs stay strictly in RAM (chrome.storage.session), and Passkey WebAuthn PRF unlock is supported.</p>
-      </div>
-      <div class="card">
-        <h2>Zero-Scare Isolated Autofill</h2>
-        <p>Zero install-time host_permissions. Closed ShadowRoot inline UI, e.isTrusted gate, strict eTLD+1 checks, and Next-Window Guard when &lt; 2s remain.</p>
-      </div>
-      <div class="card">
-        <h2>Offline Migration &amp; SLSA Builds</h2>
-        <p>Import from Google Authenticator QR batches, Aegis, 2FAS, Ente Auth, Proton, or Bitwarden. Reproducible ZIP verified with GitHub SLSA provenance.</p>
+  <main id="top">
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero-badge">
+          <span class="hero-dot" aria-hidden="true"></span>
+          <span data-i18n="hero_badge">Chrome · Brave · Edge · Arc · Manifest V3 · Zero Backend</span>
+        </div>
+        <h1 data-i18n="hero_title">Zero-knowledge 2FA that never phones home.</h1>
+        <p class="lead" data-i18n="hero_lead">
+          TOTP, HOTP &amp; Steam Guard authenticator with isolated ShadowRoot autofill, Argon2id + AES-256-GCM encryption, Passkey WebAuthn PRF unlock, offline WASM QR scan, and SLSA reproducible builds.
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe" rel="noopener" data-i18n="cta_cws">Add to Chrome (Web Store)</a>
+          <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch/releases/download/v0.1.1/zerolatch-chrome-mv3.zip" data-i18n="cta_zip">Reproducible ZIP (v0.1.1)</a>
+          <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch" rel="noopener" data-i18n="cta_github">View on GitHub</a>
+        </div>
+
+        <div class="stats-strip" aria-label="Security guarantees">
+          <div class="stat">
+            <div class="stat-val"><span class="mint">0</span></div>
+            <div class="stat-lbl" data-i18n="stat_srv">Backend servers &amp; telemetry</div>
+          </div>
+          <div class="stat">
+            <div class="stat-val"><span class="mint">0</span></div>
+            <div class="stat-lbl" data-i18n="stat_perm">Install host_permissions</div>
+          </div>
+          <div class="stat">
+            <div class="stat-val"><span class="accent">Argon2id</span></div>
+            <div class="stat-lbl" data-i18n="stat_enc">+ AES-256-GCM Envelope v2</div>
+          </div>
+          <div class="stat">
+            <div class="stat-val"><span class="mint">SLSA</span></div>
+            <div class="stat-lbl" data-i18n="stat_slsa">Reproducible ZIP build</div>
+          </div>
+        </div>
+
+        <div class="hero-shot">
+          <img src="./assets/hero-dark.png" width="1280" height="680" alt="ZeroLatch popup vault, account-aware inline autofill widget, and 1-click QR enrollment toast inside an isolated ShadowRoot" />
+        </div>
       </div>
     </section>
 
-    <h2 class="sec">Frequently Asked Questions</h2>
-    <details>
-      <summary>Which 2FA apps can I migrate from?</summary>
-      <p>ZeroLatch imports Google Authenticator migration QR batches (otpauth-migration://) as well as Aegis, 2FAS, Ente Auth, Proton, and Bitwarden JSON exports.</p>
-    </details>
-    <details>
-      <summary>Does it support 5-character Steam Guard codes and HOTP?</summary>
-      <p>Yes — standard 6–8 digit TOTP, counter-based HOTP, and 5-character Steam tokens are all supported.</p>
-    </details>
-    <details>
-      <summary>Where is the Chrome Web Store listing?</summary>
-      <p>ZeroLatch v0.1.0 (njddnfkmajjlbejdhfeoneegocpegppe) has been submitted and is currently under Chrome Web Store review. In the meantime, load the signed release ZIP via Developer mode.</p>
-    </details>
+    <section id="tour">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-eyebrow" data-i18n="tour_eyebrow">Visual Tour</div>
+          <h2 data-i18n="tour_title">Built to stay out of your way until you need a code</h2>
+          <p data-i18n="tour_sub">Dark &amp; light themes, isolated profiles, encrypted Drive backup, and a live permission inspector.</p>
+        </div>
 
-    <footer>
-      <span>Built by <a href="https://github.com/perlyer">@perlyer</a> · MIT License</span>
-      <span><a href="https://github.com/perlyer/zerolatch/blob/main/THREAT_MODEL.md">Threat Model</a> · <a href="https://github.com/perlyer/zerolatch/blob/main/PRIVACY.md">Privacy</a></span>
-    </footer>
+        <div class="tour-tabs" role="tablist" aria-label="Visual tour">
+          <button type="button" class="tour-tab" role="tab" id="tab-dark" aria-selected="true" aria-controls="tour-panel" data-slide="dark" data-i18n="tab_dark">Popup &amp; Autofill (Dark)</button>
+          <button type="button" class="tour-tab" role="tab" id="tab-light" aria-selected="false" aria-controls="tour-panel" data-slide="light" data-i18n="tab_light">Popup &amp; Autofill (Light)</button>
+          <button type="button" class="tour-tab" role="tab" id="tab-sync" aria-selected="false" aria-controls="tour-panel" data-slide="sync" data-i18n="tab_sync">Spaces &amp; E2EE Sync</button>
+          <button type="button" class="tour-tab" role="tab" id="tab-audit" aria-selected="false" aria-controls="tour-panel" data-slide="audit" data-i18n="tab_audit">Live Security Audit</button>
+        </div>
+
+        <div class="tour-panel" id="tour-panel" role="tabpanel" aria-labelledby="tab-dark">
+          <div class="tour-media">
+            <img id="tour-img" src="./assets/hero-dark.png" width="1280" height="680" alt="ZeroLatch dark mode popup and ShadowRoot autofill widget" />
+          </div>
+          <div class="tour-caption">
+            <h3 id="tour-cap-title">Popup &amp; Autofill (Dark)</h3>
+            <p id="tour-cap-desc">Clean vault popup paired with an isolated closed ShadowRoot inline autofill widget and 1-click QR enrollment toast.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="security">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-eyebrow" data-i18n="sec_eyebrow">Security Architecture</div>
+          <h2 data-i18n="sec_title">Zero-trust by design in every browser frame</h2>
+          <p data-i18n="sec_sub">No CDNs, no remote fonts, no persistent background access to websites you visit.</p>
+        </div>
+
+        <div class="feat-grid">
+          <article class="card">
+            <div class="feat-icon ok" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </div>
+            <h3 data-i18n="f1_t">Argon2id + AES-256-GCM Vault</h3>
+            <p data-i18n-html="f1_d">Unique nonce per save with 256-bit DEK derived via <code>@noble/hashes</code> Argon2id. Ciphertext lives strictly inside <code>TRUSTED_CONTEXTS</code>.</p>
+          </article>
+
+          <article class="card">
+            <div class="feat-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8Zm0 0L15.5 7.5"/></svg>
+            </div>
+            <h3 data-i18n="f2_t">RAM-Only DEK &amp; Passkey Unlock</h3>
+            <p data-i18n-html="f2_d">Unlock with master password or Passkey (<code>WebAuthn PRF</code> + <code>HKDF-SHA256</code>). Unlocked keys stay strictly in <code>chrome.storage.session</code> RAM and wipe on lock.</p>
+          </article>
+
+          <article class="card">
+            <div class="feat-icon ok" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+            </div>
+            <h3 data-i18n="f3_t">Closed ShadowRoot Autofill</h3>
+            <p data-i18n-html="f3_d">Handles single inputs and 4–8 box OTP grids with <code>e.isTrusted</code> gate, <code>frameId === 0</code> check, strict <code>eTLD+1</code> bounds, and Next-Window Guard when &lt; 2s remain.</p>
+          </article>
+
+          <article class="card">
+            <div class="feat-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M6 20v-2a6 6 0 0 1 12 0v2"/></svg>
+            </div>
+            <h3 data-i18n="f4_t">Account-Aware Correlation</h3>
+            <p data-i18n-html="f4_d">Correlates first-step usernames using an ephemeral <code>HMAC-SHA256</code> session key so multi-account logins highlight the exact matching 2FA entry.</p>
+          </article>
+
+          <article class="card">
+            <div class="feat-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>
+            </div>
+            <h3 data-i18n="f5_t">Offline WASM QR Enrollment</h3>
+            <p data-i18n-html="f5_d">Decodes <code>otpauth://</code> and Google migration QR batches locally via bundled <code>zxing_reader.wasm</code>, with blurred export SVGs that auto-hide after 30s.</p>
+          </article>
+
+          <article class="card">
+            <div class="feat-icon ok" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+            </div>
+            <h3 data-i18n="f6_t">Spaces &amp; Optional E2EE Sync</h3>
+            <p data-i18n-html="f6_d">Separate vaults into spaces (Personal, Work) and optionally sync encrypted blobs via your own Google Cloud Drive <code>appDataFolder</code> with CRDT tombstones.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="migration">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-eyebrow" data-i18n="mig_eyebrow">Compatibility</div>
+          <h2 data-i18n="mig_title">Standard 2FA protocols &amp; offline migration</h2>
+          <p data-i18n="mig_sub">Switch from mobile or desktop authenticators in seconds without uploading secrets anywhere.</p>
+        </div>
+
+        <div class="fmt-grid">
+          <div class="fmt-card">
+            <div class="fmt-head">
+              <h3 data-i18n="p_t">Supported Protocols</h3>
+              <span class="fmt-tag" data-i18n="p_tag">RFC Compliant</span>
+            </div>
+            <div class="badge-list">
+              <span class="ext">TOTP 6–8 digit</span>
+              <span class="ext">HOTP counter</span>
+              <span class="ext">Steam Guard 5-char</span>
+              <span class="ext">SHA-1 / SHA-256 / SHA-512</span>
+            </div>
+            <p class="fmt-note" data-i18n="p_note">Includes period customization, next-window guard (&lt; 2s remaining), and 1-click clipboard copy with auto-clear options.</p>
+          </div>
+
+          <div class="fmt-card">
+            <div class="fmt-head">
+              <h3 data-i18n="m_t">Offline Import &amp; Backup</h3>
+              <span class="fmt-tag" data-i18n="m_tag">100% Local</span>
+            </div>
+            <div class="badge-list">
+              <span class="ext">Google Auth QR</span>
+              <span class="ext">Aegis (scrypt)</span>
+              <span class="ext">2FAS (PBKDF2)</span>
+              <span class="ext">Ente (XChaCha20)</span>
+              <span class="ext">Proton</span>
+              <span class="ext">Bitwarden</span>
+              <span class="ext">.enc.json backup</span>
+            </div>
+            <p class="fmt-note" data-i18n="m_note">All plain and encrypted exports are decrypted directly inside your browser — zero server round-trips.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-eyebrow" data-i18n="inst_eyebrow">Install &amp; Verify · v0.1.1</div>
+          <h2 data-i18n="inst_title">Chrome, Brave, Edge &amp; Arc (Manifest V3)</h2>
+          <p data-i18n="inst_sub">Install in one click from the Chrome Web Store or load the SLSA-attested reproducible ZIP.</p>
+        </div>
+
+        <div class="inst-grid">
+          <div class="inst-card rec">
+            <span class="inst-tag" data-i18n="cws_tag">Recommended · Live Listing</span>
+            <h3 data-i18n="cws_t">Chrome Web Store</h3>
+            <p data-i18n="cws_d">Automatic updates for Chrome, Brave, Edge, and Arc with zero install-time host_permissions.</p>
+            <div class="inst-actions">
+              <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe" rel="noopener" data-i18n="cta_cws">Add to Chrome (Web Store)</a>
+            </div>
+          </div>
+
+          <div class="inst-card">
+            <span class="inst-tag" data-i18n="zip_tag">Reproducible Build · v0.1.1</span>
+            <h3 data-i18n="zip_t">GitHub Releases ZIP</h3>
+            <p data-i18n="zip_d">Extract, enable Developer mode in chrome://extensions, click Load unpacked, and verify the SLSA signature.</p>
+            <div class="inst-actions">
+              <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch/releases/download/v0.1.1/zerolatch-chrome-mv3.zip">zerolatch-chrome-mv3.zip</a>
+              <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch/releases/download/v0.1.1/SHA256SUMS">SHA256SUMS</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="terminal">
+          <div class="term-bar">
+            <span class="term-title" data-i18n="slsa_title">Verify SLSA Provenance &amp; SHA-256</span>
+            <button type="button" class="copy-btn" data-copy-target="slsa-code" data-i18n="copy_btn">Copy</button>
+          </div>
+          <pre id="slsa-code"><span class="term-cmd">gh</span> attestation verify zerolatch-chrome-mv3.zip --owner perlyer
+<span class="term-cmd">sha256sum</span> -c SHA256SUMS</pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-eyebrow" data-i18n="faq_eyebrow">FAQ</div>
+          <h2 data-i18n="faq_title">Frequently asked questions</h2>
+        </div>
+
+        <div class="faq-list">
+          <details>
+            <summary data-i18n="q1">Which 2FA apps can I migrate from?</summary>
+            <p data-i18n="a1">ZeroLatch imports Google Authenticator migration QR batches (otpauth-migration://) as well as plain and encrypted JSON backups from Aegis (scrypt), 2FAS (PBKDF2), Ente Auth (Argon2id + XChaCha20-Poly1305), Proton Authenticator, and Bitwarden.</p>
+          </details>
+          <details>
+            <summary data-i18n="q2">Does it support 5-character Steam Guard codes and HOTP?</summary>
+            <p data-i18n="a2">Yes — standard 6–8 digit TOTP, counter-based HOTP, and 5-character Steam Guard tokens are all supported.</p>
+          </details>
+          <details>
+            <summary data-i18n="q3">Why are there zero install-time host_permissions?</summary>
+            <p data-i18n="a3">ZeroLatch uses activeTab and explicit per-site permissions so it cannot read or inject scripts into websites in the background.</p>
+          </details>
+          <details>
+            <summary data-i18n="q4">Is cloud sync mandatory?</summary>
+            <p data-i18n="a4">No. ZeroLatch is 100% local by default. Optional Google Drive appDataFolder sync runs exclusively under your own Google Cloud OAuth Client ID with end-to-end encryption.</p>
+          </details>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span><span data-i18n="footer_built">Built by</span> <a href="https://github.com/perlyer" rel="noopener">@perlyer</a> · MIT License</span>
+      <div class="footer-links">
+        <a href="https://github.com/perlyer/zerolatch/blob/main/PRIVACY.md" rel="noopener" data-i18n="footer_priv">Privacy Policy</a>
+        <a href="https://github.com/perlyer/zerolatch/blob/main/THREAT_MODEL.md" rel="noopener" data-i18n="footer_threat">Threat Model</a>
+        <a href="https://github.com/perlyer/zerolatch/blob/main/SECURITY.md" rel="noopener" data-i18n="footer_sec">Security</a>
+        <a href="https://github.com/perlyer/zerolatch" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var slides = {
+        dark: {
+          src: "./assets/hero-dark.png",
+          altEn: "ZeroLatch dark mode popup and ShadowRoot autofill widget",
+          altRu: "Тёмная тема ZeroLatch: попап и виджет автозаполнения ShadowRoot",
+          titleEn: "Popup & Autofill (Dark)",
+          titleRu: "Попап и автозаполнение (тёмная)",
+          descEn: "Clean vault popup paired with an isolated closed ShadowRoot inline autofill widget and 1-click QR enrollment toast.",
+          descRu: "Чистый попап хранилища, изолированный виджет автозаполнения в закрытом ShadowRoot и добавление по QR в один клик."
+        },
+        light: {
+          src: "./assets/hero-light.png",
+          altEn: "ZeroLatch light mode popup and inline autofill widget",
+          altRu: "Светлая тема ZeroLatch: попап и встроенное автозаполнение",
+          titleEn: "Popup & Autofill (Light)",
+          titleRu: "Попап и автозаполнение (светлая)",
+          descEn: "Automatic or manual light theme matching your browser appearance with bundled local @fontsource-variable/montserrat typography.",
+          descRu: "Светлая тема под стиль браузера со встроенным локальным шрифтом @fontsource-variable/montserrat без CDN."
+        },
+        sync: {
+          src: "./assets/options-sync.png",
+          altEn: "ZeroLatch Spaces & Sync view with per-space encrypted Google Drive backup",
+          altRu: "Вкладка Spaces & Sync в ZeroLatch с зашифрованной синхронизацией Google Drive",
+          titleEn: "Spaces & E2EE Sync",
+          titleRu: "Пространства и E2EE-синк",
+          descEn: "Isolated profiles (Personal, Work) with optional per-space Google Drive appDataFolder sync using your own OAuth Client ID and CRDT tombstones.",
+          descRu: "Изолированные профили (Личное, Работа) с опциональным E2EE-синком через Google Drive appDataFolder и CRDT-слиянием."
+        },
+        audit: {
+          src: "./assets/security-audit.png",
+          altEn: "ZeroLatch live Security Audit tab showing RAM session state and permissions",
+          altRu: "Вкладка Security Audit в ZeroLatch со статусом сессии в RAM и разрешениями",
+          titleEn: "Live Security Audit",
+          titleRu: "Живой аудит безопасности",
+          descEn: "Inspect RAM-only session state, zero-backend CSP, AES-GCM vault integrity checks, and live browser permissions right inside the extension.",
+          descRu: "Проверка состояния сессии в RAM, zero-backend CSP, целостности AES-GCM и активных разрешений прямо внутри расширения."
+        }
+      };
+
+      var i18n = {
+        en: {
+          nav_tour: "Tour", nav_sec: "Security", nav_mig: "Migration", nav_install: "Install", nav_faq: "FAQ",
+          hero_badge: "Chrome · Brave · Edge · Arc · Manifest V3 · Zero Backend",
+          hero_title: "Zero-knowledge 2FA that never phones home.",
+          hero_lead: "TOTP, HOTP & Steam Guard authenticator with isolated ShadowRoot autofill, Argon2id + AES-256-GCM encryption, Passkey WebAuthn PRF unlock, offline WASM QR scan, and SLSA reproducible builds.",
+          cta_cws: "Add to Chrome (Web Store)", cta_zip: "Reproducible ZIP (v0.1.1)", cta_github: "View on GitHub",
+          stat_srv: "Backend servers & telemetry", stat_perm: "Install host_permissions", stat_enc: "+ AES-256-GCM Envelope v2", stat_slsa: "Reproducible ZIP build",
+          tour_eyebrow: "Visual Tour", tour_title: "Built to stay out of your way until you need a code", tour_sub: "Dark & light themes, isolated profiles, encrypted Drive backup, and a live permission inspector.",
+          tab_dark: "Popup & Autofill (Dark)", tab_light: "Popup & Autofill (Light)", tab_sync: "Spaces & E2EE Sync", tab_audit: "Live Security Audit",
+          sec_eyebrow: "Security Architecture", sec_title: "Zero-trust by design in every browser frame", sec_sub: "No CDNs, no remote fonts, no persistent background access to websites you visit.",
+          f1_t: "Argon2id + AES-256-GCM Vault", f1_d: 'Unique nonce per save with 256-bit DEK derived via <code>@noble/hashes</code> Argon2id. Ciphertext lives strictly inside <code>TRUSTED_CONTEXTS</code>.',
+          f2_t: "RAM-Only DEK & Passkey Unlock", f2_d: 'Unlock with master password or Passkey (<code>WebAuthn PRF</code> + <code>HKDF-SHA256</code>). Unlocked keys stay strictly in <code>chrome.storage.session</code> RAM and wipe on lock.',
+          f3_t: "Closed ShadowRoot Autofill", f3_d: 'Handles single inputs and 4–8 box OTP grids with <code>e.isTrusted</code> gate, <code>frameId === 0</code> check, strict <code>eTLD+1</code> bounds, and Next-Window Guard when &lt; 2s remain.',
+          f4_t: "Account-Aware Correlation", f4_d: 'Correlates first-step usernames using an ephemeral <code>HMAC-SHA256</code> session key so multi-account logins highlight the exact matching 2FA entry.',
+          f5_t: "Offline WASM QR Enrollment", f5_d: 'Decodes <code>otpauth://</code> and Google migration QR batches locally via bundled <code>zxing_reader.wasm</code>, with blurred export SVGs that auto-hide after 30s.',
+          f6_t: "Spaces & Optional E2EE Sync", f6_d: 'Separate vaults into spaces (Personal, Work) and optionally sync encrypted blobs via your own Google Cloud Drive <code>appDataFolder</code> with CRDT tombstones.',
+          mig_eyebrow: "Compatibility", mig_title: "Standard 2FA protocols & offline migration", mig_sub: "Switch from mobile or desktop authenticators in seconds without uploading secrets anywhere.",
+          p_t: "Supported Protocols", p_tag: "RFC Compliant", p_note: "Includes period customization, next-window guard (< 2s remaining), and 1-click clipboard copy with auto-clear options.",
+          m_t: "Offline Import & Backup", m_tag: "100% Local", m_note: "All plain and encrypted exports are decrypted directly inside your browser — zero server round-trips.",
+          inst_eyebrow: "Install & Verify · v0.1.1", inst_title: "Chrome, Brave, Edge & Arc (Manifest V3)", inst_sub: "Install in one click from the Chrome Web Store or load the SLSA-attested reproducible ZIP.",
+          cws_tag: "Recommended · Live Listing", cws_t: "Chrome Web Store", cws_d: "Automatic updates for Chrome, Brave, Edge, and Arc with zero install-time host_permissions.",
+          zip_tag: "Reproducible Build · v0.1.1", zip_t: "GitHub Releases ZIP", zip_d: "Extract, enable Developer mode in chrome://extensions, click Load unpacked, and verify the SLSA signature.",
+          slsa_title: "Verify SLSA Provenance & SHA-256", copy_btn: "Copy", copied_btn: "Copied",
+          faq_eyebrow: "FAQ", faq_title: "Frequently asked questions",
+          q1: "Which 2FA apps can I migrate from?",
+          a1: "ZeroLatch imports Google Authenticator migration QR batches (otpauth-migration://) as well as plain and encrypted JSON backups from Aegis (scrypt), 2FAS (PBKDF2), Ente Auth (Argon2id + XChaCha20-Poly1305), Proton Authenticator, and Bitwarden.",
+          q2: "Does it support 5-character Steam Guard codes and HOTP?",
+          a2: "Yes — standard 6–8 digit TOTP, counter-based HOTP, and 5-character Steam Guard tokens are all supported.",
+          q3: "Why are there zero install-time host_permissions?",
+          a3: "ZeroLatch uses activeTab and explicit per-site permissions so it cannot read or inject scripts into websites in the background.",
+          q4: "Is cloud sync mandatory?",
+          a4: "No. ZeroLatch is 100% local by default. Optional Google Drive appDataFolder sync runs exclusively under your own Google Cloud OAuth Client ID with end-to-end encryption.",
+          footer_built: "Built by", footer_priv: "Privacy Policy", footer_threat: "Threat Model", footer_sec: "Security"
+        },
+        ru: {
+          nav_tour: "Обзор", nav_sec: "Безопасность", nav_mig: "Миграция", nav_install: "Установка", nav_faq: "FAQ",
+          hero_badge: "Chrome · Brave · Edge · Arc · Manifest V3 · Zero Backend",
+          hero_title: "Zero-knowledge 2FA без серверов и телеметрии.",
+          hero_lead: "Аутентификатор TOTP, HOTP и Steam Guard с изолированным автозаполнением в ShadowRoot, шифрованием Argon2id + AES-256-GCM, входом по Passkey, оффлайн WASM-сканером QR и воспроизводимой SLSA-сборкой.",
+          cta_cws: "Установить из Chrome Web Store", cta_zip: "Воспроизводимый ZIP (v0.1.1)", cta_github: "Открыть на GitHub",
+          stat_srv: "Серверов и телеметрии", stat_perm: "Фоновых host_permissions", stat_enc: "+ AES-256-GCM Envelope v2", stat_slsa: "Воспроизводимая сборка",
+          tour_eyebrow: "Обзор интерфейса", tour_title: "Не мешает работе, пока не понадобится код", tour_sub: "Тёмная и светлая темы, изолированные пространства, E2EE-бэкап в Drive и инспектор разрешений.",
+          tab_dark: "Попап и автозаполнение (тёмная)", tab_light: "Попап и автозаполнение (светлая)", tab_sync: "Пространства и E2EE-синк", tab_audit: "Аудит безопасности",
+          sec_eyebrow: "Архитектура безопасности", sec_title: "Zero-Trust в каждой вкладке браузера", sec_sub: "Без CDN, удалённых шрифтов и постоянного фонового доступа к сайтам.",
+          f1_t: "Хранилище Argon2id + AES-256-GCM", f1_d: 'Уникальный nonce на каждое сохранение и 256-битный DEK через <code>@noble/hashes</code> Argon2id. Шифротекст хранится только в <code>TRUSTED_CONTEXTS</code>.',
+          f2_t: "DEK только в RAM и Passkey", f2_d: 'Вход по мастер-паролю или Passkey (<code>WebAuthn PRF</code> + <code>HKDF-SHA256</code>). Ключи живут только в <code>chrome.storage.session</code> и стираются при блокировке.',
+          f3_t: "Закрытый ShadowRoot", f3_d: 'Поддержка одиночных и 4–8 ячеечных OTP-полей с проверками <code>e.isTrusted</code>, <code>frameId === 0</code>, строгим <code>eTLD+1</code> и защитой смены окна (&lt; 2 с).',
+          f4_t: "Привязка к активному аккаунту", f4_d: 'Сопоставляет логин с первого шага через эфемерный ключ <code>HMAC-SHA256</code>, подсвечивая нужный 2FA-код при нескольких аккаунтах.',
+          f5_t: "Оффлайн WASM-сканер QR", f5_d: 'Декодирует <code>otpauth://</code> и пакеты Google Auth локально через встроенный <code>zxing_reader.wasm</code>; экспортные QR скрываются через 30 секунд.',
+          f6_t: "Пространства и E2EE-синк", f6_d: 'Разделяйте коды на пространства (Личное, Работа) и при желании синхронизируйте зашифрованные бэкапы через свой Google Drive <code>appDataFolder</code>.',
+          mig_eyebrow: "Совместимость", mig_title: "Стандартные протоколы 2FA и оффлайн-импорт", mig_sub: "Перенесите коды с телефона или ПК за секунды — без отправки секретов в облако.",
+          p_t: "Поддерживаемые протоколы", p_tag: "По стандартам RFC", p_note: "Настройка периода, ожидание нового окна (< 2 с) и копирование в один клик с автоочисткой.",
+          m_t: "Оффлайн-импорт и бэкап", m_tag: "100% локально", m_note: "Все открытые и зашифрованные экспорты расшифровываются прямо в браузере без серверов.",
+          inst_eyebrow: "Установка и проверка · v0.1.1", inst_title: "Chrome, Brave, Edge и Arc (Manifest V3)", inst_sub: "Установите в один клик из Chrome Web Store или проверьте воспроизводимый ZIP с подписью SLSA.",
+          cws_tag: "Рекомендуем · В каталоге", cws_t: "Chrome Web Store", cws_d: "Автоматические обновления для Chrome, Brave, Edge и Arc без фоновых host_permissions.",
+          zip_tag: "Воспроизводимая сборка · v0.1.1", zip_t: "ZIP из GitHub Releases", zip_d: "Распакуйте, включите режим разработчика в chrome://extensions, нажмите «Загрузить распакованное» и проверьте SLSA-подпись.",
+          slsa_title: "Проверка SLSA Provenance и SHA-256", copy_btn: "Копировать", copied_btn: "Скопировано",
+          faq_eyebrow: "Вопросы и ответы", faq_title: "Частые вопросы",
+          q1: "Из каких приложений можно перенести 2FA?",
+          a1: "ZeroLatch импортирует QR-пакеты Google Authenticator (otpauth-migration://), а также обычные и зашифрованные JSON-бэкапы Aegis (scrypt), 2FAS (PBKDF2), Ente Auth (Argon2id + XChaCha20-Poly1305), Proton Authenticator и Bitwarden.",
+          q2: "Поддерживаются ли 5-символьные коды Steam Guard и HOTP?",
+          a2: "Да — поддерживаются 6–8-значные TOTP, счётчиковые HOTP и 5-символьные коды Steam Guard.",
+          q3: "Почему при установке нет host_permissions?",
+          a3: "ZeroLatch использует activeTab и явные разрешения на сайт, поэтому не может читать страницы или внедрять скрипты в фоне.",
+          q4: "Обязательна ли облачная синхронизация?",
+          a4: "Нет. По умолчанию ZeroLatch работает на 100% локально. Опциональный синк через Google Drive appDataFolder использует ваш собственный Google Cloud OAuth Client ID и E2EE-шифрование.",
+          footer_built: "Сделал", footer_priv: "Приватность", footer_threat: "Модель угроз", footer_sec: "Безопасность"
+        }
+      };
+
+      var currentLang = "en";
+      var currentSlide = "dark";
+
+      function applySlide(id) {
+        var s = slides[id];
+        if (!s) return;
+        currentSlide = id;
+        var img = document.getElementById("tour-img");
+        img.src = s.src;
+        img.alt = currentLang === "ru" ? s.altRu : s.altEn;
+        document.getElementById("tour-cap-title").textContent = currentLang === "ru" ? s.titleRu : s.titleEn;
+        document.getElementById("tour-cap-desc").textContent = currentLang === "ru" ? s.descRu : s.descEn;
+        document.getElementById("tour-panel").setAttribute("aria-labelledby", "tab-" + id);
+        document.querySelectorAll(".tour-tab").forEach(function (btn) {
+          btn.setAttribute("aria-selected", btn.getAttribute("data-slide") === id ? "true" : "false");
+        });
+      }
+
+      function applyLang(lang) {
+        if (!i18n[lang]) lang = "en";
+        currentLang = lang;
+        document.documentElement.lang = lang;
+        var dict = i18n[lang];
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          var k = el.getAttribute("data-i18n");
+          if (dict[k]) el.textContent = dict[k];
+        });
+        document.querySelectorAll("[data-i18n-html]").forEach(function (el) {
+          var k = el.getAttribute("data-i18n-html");
+          if (dict[k]) el.innerHTML = dict[k];
+        });
+        document.querySelectorAll(".lang-btn").forEach(function (btn) {
+          btn.setAttribute("aria-pressed", btn.getAttribute("data-lang") === lang ? "true" : "false");
+        });
+        applySlide(currentSlide);
+        try { localStorage.setItem("zl-site-lang", lang); } catch (e) {}
+      }
+
+      document.querySelectorAll(".tour-tab").forEach(function (btn) {
+        btn.addEventListener("click", function () { applySlide(btn.getAttribute("data-slide")); });
+      });
+      document.querySelectorAll(".lang-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () { applyLang(btn.getAttribute("data-lang")); });
+      });
+      document.querySelectorAll("[data-copy-target]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var el = document.getElementById(btn.getAttribute("data-copy-target"));
+          if (!el || !navigator.clipboard) return;
+          navigator.clipboard.writeText(el.textContent || "").then(function () {
+            btn.classList.add("copied");
+            btn.textContent = i18n[currentLang].copied_btn;
+            setTimeout(function () {
+              btn.classList.remove("copied");
+              btn.textContent = i18n[currentLang].copy_btn;
+            }, 1600);
+          }).catch(function () {});
+        });
+      });
+
+      var init = "en";
+      try {
+        var qp = new URLSearchParams(window.location.search).get("lang");
+        var saved = localStorage.getItem("zl-site-lang");
+        if (qp === "ru" || qp === "en") init = qp;
+        else if (saved === "ru" || saved === "en") init = saved;
+      } catch (e) {}
+      applyLang(init);
+    })();
+  </script>
 </body>
 </html>
