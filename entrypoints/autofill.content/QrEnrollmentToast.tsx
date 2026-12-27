@@ -1,6 +1,6 @@
 import { CheckCircle2, ChevronDown, Lock, QrCode, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { getTranslations } from '../../src/core/i18n';
+import { getTranslations, translateError } from '../../src/core/i18n';
 import { formatOtpCode } from '../../src/core/otp/totp';
 import type { LanguagePreference, OtpEntryDraft } from '../../src/core/types';
 
@@ -95,7 +95,7 @@ export function QrEnrollmentToast({
       dismissTimerRef.current = window.setTimeout(onDismiss, 1400);
     } catch (err) {
       if (!mountedRef.current) return;
-      setErrorMsg(err instanceof Error ? err.message : t.common.unknownError);
+      setErrorMsg(translateError(t, err));
     } finally {
       if (mountedRef.current) {
         setBusy(false);

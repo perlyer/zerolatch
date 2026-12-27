@@ -6,6 +6,7 @@ import { attachLoginCorrelator } from '../../src/core/autofill/loginCorrelator';
 import { detectPageTheme } from '../../src/core/autofill/pageTheme';
 import {
   extractManualBase32Fallback,
+  hasQrOrSecretMutationCue,
   scanPageForQrEnrollment,
 } from '../../src/core/autofill/qrEnrollment';
 import type {
@@ -19,7 +20,6 @@ import type {
 import type { AutofillCandidate, LanguagePreference, OtpEntryDraft } from '../../src/core/types';
 import { AutofillWidget } from './AutofillWidget';
 import { QrEnrollmentToast } from './QrEnrollmentToast';
-import { ShadowPortalProvider } from './ShadowPortalContext';
 import './style.css';
 
 interface BgResponse<T> {
@@ -65,8 +65,6 @@ const RELEVANT_TAG_NAMES = new Set([
 ]);
 const IGNORED_INPUT_TYPES = new Set(['hidden', 'checkbox', 'radio', 'submit', 'button', 'reset']);
 const IGNORED_TAG_NAMES = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
-const MUTATION_QR_OR_SECRET_CUE_RE =
-  /(setup\s*key|secret\s*key|manual\s*entry|enter\s*(?:this|the)\s*(?:code|key|secret)|manual(?:ly)?\s*(?:enter|add|setup|key)|no\s*qr|can'?t\s*scan|totp|authenticator|two[-_\s]?factor|2fa|qr\s*code|mfa|scan\s*(?:the|this)?\s*(?:qr|code)|секрет(?:ный)?\s*(?:ключ|код)|ключ\s*настройки|код\s*настройки|нет\s*qr|не\s*можете\s*отсканировать|введите\s*(?:этот|данный)?\s*(?:код|ключ)|приложение\s*(?:totp|аутентификации)|(?:код|ключ)\s*вручную|двухфактор|аутентификатор|отсканируйте|qr[-\s]?код|\b[A-Z2-7]{4}(?:[\s-]?[A-Z2-7]{4}){3,}[A-Z2-7=]*\b)/i;
 
 function isSameQrToastState(
   a: OverlayState['qrToast'] | undefined,
@@ -107,13 +105,11 @@ interface OverlayState {
 
 function OverlayApp({
   state,
-  portalContainer,
   onTargetFilled,
   onClearAutofill,
   onClearQr,
 }: {
   state: OverlayState;
-  portalContainer: HTMLElement;
   onTargetFilled: (target: DetectedOtpTarget) => void;
   onClearAutofill: () => void;
   onClearQr: () => void;
@@ -161,7 +157,7 @@ function OverlayApp({
   if (!state.autofill && !state.qrToast) return null;
 
   return (
-    <ShadowPortalProvider value={portalContainer}>
+    <>
       {state.autofill && (
         <AutofillWidget
           locked={state.autofill.locked}
@@ -197,7 +193,7 @@ function OverlayApp({
           onDismiss={onClearQr}
         />
       )}
-    </ShadowPortalProvider>
+    </>
   );
 }
 
@@ -273,7 +269,6 @@ export default defineContentScript({
         reactRoot.render(
           <OverlayApp
             state={currentState}
-            portalContainer={portalTarget}
             onTargetFilled={markTargetDismissed}
             onClearAutofill={() => {
               if (currentState.autofill) {
@@ -436,11 +431,42 @@ export default defineContentScript({
     };
 
     // Register message listener synchronously BEFORE any await so cold-tab scans are never missed
-    const onRuntimeMessage = (rawMsg: unknown) => {
+    const onRuntimeMessage = (
+      rawMsg: unknown,
+      _sender: chrome.runtime.MessageSender,
+      sendResponse: (response?: unknown) => void,
+    ) => {
       const msg = rawMsg as BgToContentMessage;
       if (msg?.type === 'ZEROLATCH_SCAN_NOW') {
         void runDetection(msg.mode);
+        return false;
       }
+      if (msg?.type === 'ZEROLATCH_FILL_CODE') {
+        void (async () => {
+          try {
+            const targets = detectOtpTargets(document);
+            const activeEl = document.activeElement;
+            const target =
+              (activeEl instanceof Element
+                ? targets.find((item) => isElementInTarget(activeEl, item))
+                : undefined) ?? targets[0];
+            if (!target) {
+              sendResponse({ filled: false });
+              return;
+            }
+            await fillOtpTarget(target, msg.code);
+            markTargetDismissed(target);
+            if (currentState.autofill) {
+              await renderState({ ...currentState, autofill: undefined });
+            }
+            sendResponse({ filled: true });
+          } catch {
+            sendResponse({ filled: false });
+          }
+        })();
+        return true;
+      }
+      return false;
     };
     chrome.runtime.onMessage.addListener(onRuntimeMessage);
     ctx.onInvalidated(() => {
@@ -549,13 +575,13 @@ export default defineContentScript({
             if (node.querySelector(RELEVANT_DESCENDANT_SELECTOR) !== null) return true;
             if (target instanceof Element && target.closest('form, [role="dialog"]')) return true;
             const text = node.textContent;
-            if (text && text.length >= 12 && MUTATION_QR_OR_SECRET_CUE_RE.test(text)) {
+            if (text && text.length >= 12 && hasQrOrSecretMutationCue(text)) {
               return true;
             }
           } else if (node.nodeType === Node.TEXT_NODE) {
             if (target instanceof Element && target.closest('form, [role="dialog"]')) return true;
             const text = node.textContent;
-            if (text && text.length >= 12 && MUTATION_QR_OR_SECRET_CUE_RE.test(text)) {
+            if (text && text.length >= 12 && hasQrOrSecretMutationCue(text)) {
               return true;
             }
           }

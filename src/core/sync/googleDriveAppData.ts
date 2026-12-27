@@ -4,6 +4,7 @@ import {
   VaultCorruptedError,
   decryptVaultPayload,
   encryptVaultPayload,
+  isValidEncryptedVaultEnvelopeV2,
   unlockEnvelopeWithPassword,
 } from '../crypto/envelope';
 import type {
@@ -527,16 +528,7 @@ export async function downloadRemoteEnvelope(
     throw new Error('Remote Drive vault file contains invalid JSON');
   }
 
-  if (
-    !parsed ||
-    typeof parsed !== 'object' ||
-    parsed.version !== 2 ||
-    !Array.isArray(parsed.slots) ||
-    typeof parsed.ciphertextBase64 !== 'string' ||
-    typeof parsed.payloadNonceHex !== 'string' ||
-    typeof parsed.updatedAt !== 'number' ||
-    !Number.isFinite(parsed.updatedAt)
-  ) {
+  if (!isValidEncryptedVaultEnvelopeV2(parsed)) {
     throw new Error('Remote Drive vault file has invalid EncryptedVaultEnvelope v2 format');
   }
   return parsed;
@@ -709,7 +701,6 @@ export async function syncWithGoogleDriveAppData(options: {
   slotsUpdatedAt?: number;
 }): Promise<{
   envelope: EncryptedVaultEnvelope;
-  newEnvelope: EncryptedVaultEnvelope;
   mergedVault: VaultPayload;
   remoteFileId: string;
   syncedAt: number;
@@ -867,7 +858,6 @@ export async function syncWithGoogleDriveAppData(options: {
 
     return {
       envelope: newEnvelope,
-      newEnvelope,
       mergedVault,
       remoteFileId: uploadedFileId,
       syncedAt,

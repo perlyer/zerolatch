@@ -1,9 +1,3 @@
-import { extractContextText } from './detector';
-
-export function extractFormContextText(el: Element, maxChars = 2000): string {
-  return extractContextText(el, maxChars);
-}
-
 function isLoginIdentifierInput(el: HTMLInputElement): boolean {
   if (el.disabled || el.type === 'hidden' || el.type === 'password') return false;
   const autocomplete = (el.getAttribute('autocomplete') ?? '').toLowerCase();

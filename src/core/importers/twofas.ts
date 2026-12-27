@@ -6,7 +6,8 @@ import {
   wipeBytes,
 } from '../crypto/bytes';
 import { normalizeOtpAlgorithm } from '../otp/uri';
-import type { OtpEntryDraft, OtpKind } from '../types';
+import type { OtpEntryDraft } from '../types';
+import { clampOtpDigits, normalizeOtpKind } from './shared';
 
 interface TwoFasService {
   name?: string;
@@ -29,23 +30,13 @@ interface TwoFasFile {
   schemaVersion?: number;
 }
 
-function mapKind(raw?: string): OtpKind {
-  const up = (raw ?? 'TOTP').toUpperCase();
-  if (up === 'HOTP') return 'hotp';
-  if (up === 'STEAM') return 'steam';
-  return 'totp';
-}
-
 function parseServices(services: TwoFasService[]): OtpEntryDraft[] {
   const out: OtpEntryDraft[] = [];
   for (const svc of services) {
     const secretBase32 = normalizeBase32(svc.secret ?? '');
     if (!isValidBase32(secretBase32) || secretBase32.length < 8) continue;
 
-    const kind = mapKind(svc.otp?.tokenType);
-    const rawDigits = svc.otp?.digits ?? (kind === 'steam' ? 5 : 6);
-    const digits: 5 | 6 | 7 | 8 =
-      rawDigits === 5 || rawDigits === 6 || rawDigits === 7 || rawDigits === 8 ? rawDigits : 6;
+    const kind = normalizeOtpKind(svc.otp?.tokenType);
 
     const issuer = svc.otp?.issuer?.trim() || svc.name?.trim() || 'Unknown Service';
     const accountName =
@@ -57,7 +48,7 @@ function parseServices(services: TwoFasService[]): OtpEntryDraft[] {
       secretBase32,
       kind,
       algorithm: normalizeOtpAlgorithm(svc.otp?.algorithm),
-      digits: kind === 'steam' ? 5 : digits,
+      digits: clampOtpDigits(svc.otp?.digits, kind),
       period: svc.otp?.period && svc.otp.period > 0 ? svc.otp.period : 30,
       ...(kind === 'hotp' ? { counter: svc.otp?.counter ?? 0 } : {}),
     });

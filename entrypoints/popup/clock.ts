@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { generateHotp, generateTotp } from '../../src/core/otp/totp';
+import { clearTotpKeyCache, generateHotp, generateTotp } from '../../src/core/otp/totp';
 import type { OtpEntry } from '../../src/core/types';
 
 type ClockListener = () => void;
@@ -106,6 +106,7 @@ export function useOtpCodes(entries: readonly OtpEntry[], enabled: boolean): Otp
   useEffect(() => {
     if (!enabled) {
       cacheRef.current.clear();
+      clearTotpKeyCache();
       setState((prev) =>
         Object.keys(prev.codesById).length === 0 ? prev : { codesById: {}, nextCodesById: {} },
       );

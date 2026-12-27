@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 import {
-  detectPageColorScheme,
   detectPageTheme,
   parseOklchLightness,
   parseRgbLuminance,
@@ -17,13 +16,13 @@ describe('pageTheme', () => {
 
   it('detects dark background on host page body', () => {
     document.body.style.backgroundColor = 'rgb(13, 17, 23)';
-    expect(detectPageColorScheme(document)).toBe('dark');
+    expect(detectPageTheme(document)).toBe('dark');
     document.body.style.backgroundColor = '';
   });
 
   it('detects light background on host page body', () => {
     document.body.style.backgroundColor = 'rgb(246, 247, 249)';
-    expect(detectPageColorScheme(document)).toBe('light');
+    expect(detectPageTheme(document)).toBe('light');
     document.body.style.backgroundColor = '';
   });
 
@@ -31,10 +30,10 @@ describe('pageTheme', () => {
     document.body.style.backgroundColor = 'transparent';
     document.documentElement.style.backgroundColor = 'transparent';
     document.documentElement.style.colorScheme = 'dark';
-    expect(detectPageColorScheme(document)).toBe('dark');
+    expect(detectPageTheme(document)).toBe('dark');
 
     document.documentElement.style.colorScheme = 'light';
-    expect(detectPageColorScheme(document)).toBe('light');
+    expect(detectPageTheme(document)).toBe('light');
 
     document.body.style.backgroundColor = '';
     document.documentElement.style.backgroundColor = '';

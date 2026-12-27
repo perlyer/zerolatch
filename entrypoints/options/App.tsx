@@ -34,9 +34,15 @@ function parseOptionsLocation(): {
   view: OptionsView;
   openApprovedSites: boolean;
   approveOrigin: string | null;
+  preferPasskeyUnlock: boolean;
 } {
   if (typeof window === 'undefined') {
-    return { view: 'spaces', openApprovedSites: false, approveOrigin: null };
+    return {
+      view: 'spaces',
+      openApprovedSites: false,
+      approveOrigin: null,
+      preferPasskeyUnlock: false,
+    };
   }
   const rawHash = window.location.hash.replace(/^#/, '');
   const [hashName, hashQuery] = rawHash.split('?');
@@ -44,25 +50,28 @@ function parseOptionsLocation(): {
   const hashParams = new URLSearchParams(hashQuery ?? '');
   const approveOrigin =
     searchParams.get('approveOrigin') ?? hashParams.get('approveOrigin') ?? null;
+  const preferPasskeyUnlock =
+    (searchParams.get('unlock') ?? hashParams.get('unlock')) === 'passkey';
 
   const normalizedHash = (hashName ?? '').toLowerCase();
   if (normalizedHash === 'import') {
-    return { view: 'import', openApprovedSites: false, approveOrigin };
+    return { view: 'import', openApprovedSites: false, approveOrigin, preferPasskeyUnlock };
   }
   if (normalizedHash === 'audit') {
-    return { view: 'audit', openApprovedSites: false, approveOrigin };
+    return { view: 'audit', openApprovedSites: false, approveOrigin, preferPasskeyUnlock };
   }
   if (normalizedHash === 'sites') {
-    return { view: 'security', openApprovedSites: true, approveOrigin };
+    return { view: 'security', openApprovedSites: true, approveOrigin, preferPasskeyUnlock };
   }
   if (normalizedHash === 'security' || approveOrigin) {
     return {
       view: 'security',
       openApprovedSites: Boolean(approveOrigin),
       approveOrigin,
+      preferPasskeyUnlock,
     };
   }
-  return { view: 'spaces', openApprovedSites: false, approveOrigin };
+  return { view: 'spaces', openApprovedSites: false, approveOrigin, preferPasskeyUnlock };
 }
 
 function OptionsShell() {
@@ -81,6 +90,8 @@ function OptionsShell() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authErrorTick, setAuthErrorTick] = useState(0);
   const [busy, setBusy] = useState(false);
+  const refreshInFlightRef = useRef(false);
+  const refreshQueuedRef = useRef(false);
 
   useTheme(snapshot?.settings.theme ?? settings?.theme ?? 'system');
   const { t } = useI18n(
@@ -98,22 +109,32 @@ function OptionsShell() {
   ];
 
   const refresh = useCallback(async () => {
+    if (refreshInFlightRef.current) {
+      refreshQueuedRef.current = true;
+      return;
+    }
+    refreshInFlightRef.current = true;
     try {
-      setLoadError(null);
-      const [st, cfg] = await Promise.all([
-        sendExtensionMessage<VaultStatusResponse>({ type: 'GET_VAULT_STATUS' }),
-        sendExtensionMessage<ZeroLatchSettings>({ type: 'GET_SETTINGS' }),
-      ]);
-      const snap =
-        st.initialized && !st.locked
-          ? await sendExtensionMessage<VaultSnapshotResponse>({ type: 'GET_VAULT_SNAPSHOT' })
-          : null;
-      setStatus(st);
-      setSettings(cfg);
-      setSnapshot(snap);
+      do {
+        refreshQueuedRef.current = false;
+        setLoadError(null);
+        const [st, cfg] = await Promise.all([
+          sendExtensionMessage<VaultStatusResponse>({ type: 'GET_VAULT_STATUS' }),
+          sendExtensionMessage<ZeroLatchSettings>({ type: 'GET_SETTINGS' }),
+        ]);
+        const snap =
+          st.initialized && !st.locked
+            ? await sendExtensionMessage<VaultSnapshotResponse>({ type: 'GET_VAULT_SNAPSHOT' })
+            : null;
+        setStatus(st);
+        setSettings(cfg);
+        setSnapshot(snap);
+      } while (refreshQueuedRef.current);
     } catch (err) {
       const dict = tRef.current;
       setLoadError(err instanceof Error ? translateError(dict, err) : dict.common.connectionFailed);
+    } finally {
+      refreshInFlightRef.current = false;
     }
   }, []);
 
@@ -187,8 +208,15 @@ function OptionsShell() {
     setAuthError(null);
     setBusy(true);
     try {
-      await sendExtensionMessage({ type: 'UNLOCK_VAULT_PASSWORD', password });
+      const res = await sendExtensionMessage<{ ok: boolean; resumedPendingTab?: boolean }>({
+        type: 'UNLOCK_VAULT_PASSWORD',
+        password,
+      });
       setPassword('');
+      if (res?.resumedPendingTab) {
+        window.close();
+        return;
+      }
       await refresh();
     } catch {
       setAuthError(t.auth.wrongPassword);
@@ -204,11 +232,15 @@ function OptionsShell() {
     setBusy(true);
     try {
       const auth = await authenticateWithStoredPrfSlots(status.slots);
-      await sendExtensionMessage({
+      const res = await sendExtensionMessage<{ ok: boolean; resumedPendingTab?: boolean }>({
         type: 'UNLOCK_VAULT_PRF',
         credentialIdBase64Url: auth.credentialIdBase64Url,
         prfOutputHex: bytesToHex(auth.prfOutput),
       });
+      if (res?.resumedPendingTab || initialRoute.preferPasskeyUnlock) {
+        window.close();
+        return;
+      }
       await refresh();
     } catch (err) {
       setAuthError(translateError(t, err));
@@ -274,7 +306,7 @@ function OptionsShell() {
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
-                  autoFocus
+                  autoFocus={!initialRoute.preferPasskeyUnlock || !status.hasPrfSlot}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -319,9 +351,14 @@ function OptionsShell() {
           {status.hasPrfSlot && (
             <button
               type="button"
+              autoFocus={initialRoute.preferPasskeyUnlock}
               disabled={busy}
               onClick={() => void unlockPrf()}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-4 py-2 text-xs font-medium transition hover:bg-[var(--zl-surface-hover)] active:scale-[0.985]"
+              className={`mt-3 flex w-full items-center justify-center gap-2 rounded-[8px] border bg-[var(--zl-bg)] px-4 py-2 text-xs font-medium transition hover:bg-[var(--zl-surface-hover)] active:scale-[0.985] ${
+                initialRoute.preferPasskeyUnlock
+                  ? 'border-[var(--zl-accent)] ring-2 ring-[var(--zl-accent-glow)]'
+                  : 'border-[var(--zl-border)]'
+              }`}
             >
               <Fingerprint className="h-4 w-4 text-[var(--zl-accent)]" strokeWidth={1.5} />
               {t.auth.passkeyBtn}
@@ -362,7 +399,7 @@ function OptionsShell() {
               </button>
             </div>
 
-            <nav className="mt-3 flex flex-row gap-1 overflow-x-auto pb-1 md:mt-4 md:flex-col md:overflow-visible md:pb-0">
+            <nav className="mt-3 flex flex-row flex-wrap gap-1 md:mt-4 md:flex-col md:flex-nowrap">
               {navItems.map(({ id, label, Icon }) => {
                 const active = activeView === id;
                 return (

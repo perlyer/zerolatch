@@ -48,6 +48,7 @@ export function SpacesSyncTab({
   const { pushToast } = useToast();
   const { t } = useI18n(snapshot.settings.language);
   const [clientId, setClientId] = useState(snapshot.settings.googleOAuthClientId);
+  const [clientIdDirty, setClientIdDirty] = useState(false);
   const [oauthOpen, setOauthOpen] = useState(
     !resolveGoogleClientId(snapshot.settings.googleOAuthClientId),
   );
@@ -72,8 +73,10 @@ export function SpacesSyncTab({
   const focusTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
-    setClientId(snapshot.settings.googleOAuthClientId);
-  }, [snapshot.settings.googleOAuthClientId]);
+    if (!clientIdDirty) {
+      setClientId(snapshot.settings.googleOAuthClientId);
+    }
+  }, [snapshot.settings.googleOAuthClientId, clientIdDirty]);
 
   useEffect(() => {
     return () => {
@@ -98,6 +101,7 @@ export function SpacesSyncTab({
     setBusyId('oauth-save');
     try {
       setClientId(clean);
+      setClientIdDirty(false);
       await sendExtensionMessage({
         type: 'UPDATE_SETTINGS',
         patch: { googleOAuthClientId: clean },
@@ -131,6 +135,7 @@ export function SpacesSyncTab({
   };
 
   const handleClientInputChange = (value: string) => {
+    setClientIdDirty(true);
     setClientId(value.trim().startsWith('{') ? extractGoogleClientId(value) : value);
   };
 
@@ -144,6 +149,7 @@ export function SpacesSyncTab({
         return;
       }
       setClientId(extracted);
+      setClientIdDirty(true);
       pushToast('success', 'JSON → Client ID');
     } catch (err) {
       pushToast('error', translateError(t, err));
@@ -177,7 +183,7 @@ export function SpacesSyncTab({
       };
       await sendExtensionMessage({ type: 'UPSERT_SPACE', space });
       setNewLabel('');
-      pushToast('success', space.label);
+      pushToast('success', t.spaces.createdToast.replace('{name}', space.label));
       await onRefresh();
     } catch (err) {
       pushToast('error', translateError(t, err));

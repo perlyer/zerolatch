@@ -9,7 +9,8 @@ import {
 } from '../crypto/bytes';
 import { deriveScrypt } from '../crypto/kdf';
 import { normalizeOtpAlgorithm } from '../otp/uri';
-import type { OtpEntryDraft, OtpKind } from '../types';
+import type { OtpEntryDraft } from '../types';
+import { clampOtpDigits, normalizeOtpKind } from './shared';
 
 interface AegisSlot {
   type: number; // 1 = password, 2 = biometric
@@ -52,26 +53,14 @@ interface AegisFile {
   db: string | { version?: number; entries?: AegisEntry[] };
 }
 
-function mapKind(raw?: string): OtpKind | null {
-  const low = (raw ?? 'totp').toLowerCase();
-  if (low === 'totp') return 'totp';
-  if (low === 'hotp') return 'hotp';
-  if (low === 'steam') return 'steam';
-  return null;
-}
-
 function parseAegisEntries(entries: AegisEntry[]): OtpEntryDraft[] {
   const out: OtpEntryDraft[] = [];
   for (const item of entries) {
-    const kind = mapKind(item.type);
+    const kind = normalizeOtpKind(item.type, true);
     if (!kind) continue;
     const rawSecret = item.info?.secret ?? '';
     const secretBase32 = normalizeBase32(rawSecret);
     if (!isValidBase32(secretBase32) || secretBase32.length < 8) continue;
-
-    const rawDigits = item.info?.digits ?? (kind === 'steam' ? 5 : 6);
-    const digits: 5 | 6 | 7 | 8 =
-      rawDigits === 5 || rawDigits === 6 || rawDigits === 7 || rawDigits === 8 ? rawDigits : 6;
 
     out.push({
       issuer: item.issuer?.trim() || item.name?.trim() || 'Unknown Service',
@@ -79,7 +68,7 @@ function parseAegisEntries(entries: AegisEntry[]): OtpEntryDraft[] {
       secretBase32,
       kind,
       algorithm: normalizeOtpAlgorithm(item.info?.algo),
-      digits: kind === 'steam' ? 5 : digits,
+      digits: clampOtpDigits(item.info?.digits, kind),
       period: item.info?.period && item.info.period > 0 ? item.info.period : 30,
       ...(kind === 'hotp' ? { counter: item.info?.counter ?? 0 } : {}),
       tags: Array.isArray(item.groups) ? item.groups.filter((g): g is string => typeof g === 'string') : [],

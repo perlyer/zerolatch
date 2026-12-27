@@ -7,12 +7,13 @@ import {
   suggestDomainsForIssuer,
 } from '../src/core/autofill/domainMatcher';
 import { isValidBase32, normalizeBase32 } from '../src/core/crypto/base32';
-import { bytesToHex, hexToBytes, toArrayBuffer, utf8ToBytes } from '../src/core/crypto/bytes';
+import { bytesToHex, cloneBytes, hexToBytes, toArrayBuffer, utf8ToBytes } from '../src/core/crypto/bytes';
 import {
   addWebAuthnPrfSlot,
   createVaultEnvelope,
   decryptVaultPayload,
   encryptVaultPayload,
+  isValidEncryptedVaultEnvelopeV2,
   removeKeySlot,
   replacePasswordSlot,
   unlockEnvelopeWithPassword,
@@ -20,6 +21,7 @@ import {
   verifyEnvelopeIntegrity,
 } from '../src/core/crypto/envelope';
 import { KDF_PROFILES, terminateKdfWorker } from '../src/core/crypto/kdf';
+import { getTranslations } from '../src/core/i18n';
 import type {
   CapturedQrPreviewResponse,
   ContentToBgMessage,
@@ -39,10 +41,12 @@ import { clearTotpKeyCache, generateHotp, generateTotpWithGuard } from '../src/c
 import { parseOtpAuthUri } from '../src/core/otp/uri';
 import { decodeQrFromDataUrlRegion } from '../src/core/qr/scanner';
 import {
+  clearPersistedDek,
   clearSessionPendingUnlock,
   clearSessionVault,
   enforceTrustedStorageAccess,
   getOrCreateSessionHmacKey,
+  getPersistedDek,
   getSessionDek,
   getSessionGoogleTokens,
   getSessionLastActive,
@@ -55,6 +59,7 @@ import {
   saveEncryptedVault,
   saveSettings,
   saveSyncStatus,
+  setPersistedDek,
   setSessionDek,
   setSessionGoogleToken,
   setSessionLoginHints,
@@ -75,11 +80,10 @@ import type {
   EncryptedVaultEnvelope,
   GoogleAccountTokenRecord,
   KeySlot,
-  LanguagePreference,
   OtpAlgorithm,
   OtpEntry,
+  OtpEntryDraft,
   OtpKind,
-  SupportedLocale,
   VaultPayload,
   ZeroLatchSettings,
 } from '../src/core/types';
@@ -89,28 +93,6 @@ const UNLOCKED_VAULT_CACHE_TTL_MS = 10_000;
 const VALID_DIGITS = new Set<OtpEntry['digits']>([5, 6, 7, 8]);
 const VALID_ALGORITHMS = new Set<OtpAlgorithm>(['SHA1', 'SHA256', 'SHA512']);
 const VALID_KINDS = new Set<OtpKind>(['totp', 'hotp', 'steam']);
-
-const DEFAULT_SPACE_LABELS: Record<SupportedLocale, { personal: string; work: string }> = {
-  ru: { personal: 'Личный', work: 'Рабочий' },
-  en: { personal: 'Personal', work: 'Work' },
-  de: { personal: 'Persönlich', work: 'Arbeit' },
-  es: { personal: 'Personal', work: 'Trabajo' },
-  zh: { personal: '个人', work: '工作' },
-};
-
-function getDefaultSpaceLabels(pref: LanguagePreference): { personal: string; work: string } {
-  let locale: SupportedLocale = 'en';
-  if (pref !== 'auto' && pref in DEFAULT_SPACE_LABELS) {
-    locale = pref;
-  } else if (typeof navigator !== 'undefined' && navigator.language) {
-    const lang = navigator.language.toLowerCase();
-    if (lang.startsWith('ru')) locale = 'ru';
-    else if (lang.startsWith('de')) locale = 'de';
-    else if (lang.startsWith('es')) locale = 'es';
-    else if (lang.startsWith('zh')) locale = 'zh';
-  }
-  return DEFAULT_SPACE_LABELS[locale];
-}
 
 interface UnlockedVaultCacheEntry {
   dekHex: string;
@@ -144,8 +126,7 @@ function setUnlockedVaultCache(
   dekHex = bytesToHex(dek),
 ): void {
   clearUnlockedVaultCache();
-  const dekCopy = new Uint8Array(new ArrayBuffer(dek.byteLength));
-  dekCopy.set(dek);
+  const dekCopy = cloneBytes(dek);
   unlockedVaultCache = {
     dekHex,
     updatedAt: envelope.updatedAt,
@@ -156,12 +137,6 @@ function setUnlockedVaultCache(
     envelope,
     payload,
   };
-}
-
-function copyDek(dek: Uint8Array): Uint8Array<ArrayBuffer> {
-  const copy = new Uint8Array(new ArrayBuffer(dek.byteLength));
-  copy.set(dek);
-  return copy;
 }
 
 function withVaultLock<T>(fn: () => Promise<T>): Promise<T> {
@@ -211,11 +186,6 @@ function sanitizeStringArray(raw: unknown): string[] {
   return raw.filter((v): v is string => typeof v === 'string');
 }
 
-function sanitizeSettings(settings: ZeroLatchSettings): ZeroLatchSettings {
-  const { keepassxcKeyPair: _kp, keepassxcDatabaseHash: _hash, ...rest } = settings;
-  return { ...rest, keepassxcEnabled: false };
-}
-
 function matchesSyncMarker(err: unknown, marker: unknown): boolean {
   if (typeof marker === 'function' && err instanceof marker) return true;
   if (typeof marker === 'string' && err instanceof Error) {
@@ -225,15 +195,52 @@ function matchesSyncMarker(err: unknown, marker: unknown): boolean {
   return false;
 }
 
-async function resumePendingUnlockTab(): Promise<void> {
+async function resumePendingUnlockTab(): Promise<boolean> {
   const pending = await getSessionPendingUnlock();
-  if (!pending) return;
+  if (!pending) return false;
   await clearSessionPendingUnlock();
 
   if (typeof pending.windowId === 'number') {
     await chrome.windows.remove(pending.windowId).catch(() => undefined);
   }
+  await chrome.tabs.update(pending.tabId, { active: true }).catch(() => undefined);
   await injectAndScanTab(pending.tabId, 'manual').catch(() => undefined);
+  return true;
+}
+
+async function getEffectiveSessionDek(): Promise<Uint8Array<ArrayBuffer> | null> {
+  const sessionDek = await getSessionDek();
+  if (sessionDek) return sessionDek;
+  const settings = await loadSettings();
+  if (!settings.keepUnlockedAcrossRestarts) return null;
+  const persisted = await getPersistedDek();
+  if (!persisted) return null;
+  await setSessionDek(persisted);
+  await scheduleAutoLockAlarm();
+  return persisted;
+}
+
+async function isAllHttpsGranted(): Promise<boolean> {
+  try {
+    return await chrome.permissions.contains({ origins: ['https://*/*'] });
+  } catch {
+    return false;
+  }
+}
+
+async function isOriginEffectivelyApproved(
+  origin: string,
+  settings?: ZeroLatchSettings,
+): Promise<boolean> {
+  const cfg = settings ?? (await loadSettings());
+  if (cfg.autoDetectAllSites && (await isAllHttpsGranted())) {
+    return true;
+  }
+  try {
+    return await chrome.permissions.contains({ origins: [originToMatchPattern(origin)] });
+  } catch {
+    return false;
+  }
 }
 
 async function getSessionHmacCryptoKey(): Promise<CryptoKey> {
@@ -277,7 +284,7 @@ async function getUnlockedVault(touchActivity = true): Promise<{
   envelope: NonNullable<Awaited<ReturnType<typeof loadEncryptedVault>>>;
   payload: VaultPayload;
 } | null> {
-  const dek = await getSessionDek();
+  const dek = await getEffectiveSessionDek();
   if (!dek || dek.byteLength !== 32) {
     clearUnlockedVaultCache();
     if (dek) {
@@ -309,7 +316,7 @@ async function getUnlockedVault(touchActivity = true): Promise<{
       await touchSessionActivity();
     }
     return {
-      dek: copyDek(unlockedVaultCache.dek),
+      dek: cloneBytes(unlockedVaultCache.dek),
       envelope: unlockedVaultCache.envelope,
       payload: unlockedVaultCache.payload,
     };
@@ -382,17 +389,53 @@ async function doSyncRegisteredContentScripts(settings?: ZeroLatchSettings): Pro
     // Not registered yet
   }
 
+  if (cfg.autoDetectAllSites) {
+    const allGranted = await isAllHttpsGranted();
+    if (allGranted) {
+      try {
+        await chrome.scripting.registerContentScripts([
+          {
+            id: DYNAMIC_SCRIPT_ID,
+            matches: ['https://*/*'],
+            js: ['content-scripts/autofill.js'],
+            runAt: 'document_idle',
+            allFrames: false,
+          },
+        ]);
+      } catch {
+        // Ignore registration error during unit test mocks
+      }
+      return;
+    }
+    if (!settings) {
+      await withSettingsLock(() => saveSettings({ autoDetectAllSites: false })).catch(
+        () => undefined,
+      );
+    }
+  }
+
   const approvedMatches: string[] = [];
+  const prunedOrigins: string[] = [];
+  let hadDrift = false;
   for (const origin of cfg.approvedOrigins) {
     try {
       const pattern = originToMatchPattern(origin);
       const granted = await chrome.permissions.contains({ origins: [pattern] });
       if (granted) {
         approvedMatches.push(pattern);
+        prunedOrigins.push(origin);
+      } else {
+        hadDrift = true;
       }
     } catch {
-      // Skip malformed origin
+      hadDrift = true;
     }
+  }
+
+  if (hadDrift && !settings) {
+    await withSettingsLock(() => saveSettings({ approvedOrigins: prunedOrigins })).catch(
+      () => undefined,
+    );
   }
 
   if (approvedMatches.length === 0) return;
@@ -559,6 +602,10 @@ async function commitSyncedVault(params: {
     clearUnlockedVaultCache();
     if (params.adoptedDek) {
       await setSessionDek(params.adoptedDek);
+      const settings = await loadSettings();
+      if (settings.keepUnlockedAcrossRestarts) {
+        await setPersistedDek(params.adoptedDek);
+      }
     }
 
     const commitDek = params.adoptedDek ?? latest.dek;
@@ -615,23 +662,46 @@ async function commitSyncedVault(params: {
   });
 }
 
-async function runSyncCycle(): Promise<void> {
-  if (syncInProgress) return;
+async function executeSyncSpaces(options: {
+  interactive: boolean;
+  touchActivity: boolean;
+  remotePassword?: string;
+  throwOnError: boolean;
+}): Promise<number> {
+  if (syncInProgress) {
+    if (options.throwOnError) {
+      throw new Error('Sync already in progress');
+    }
+    return 0;
+  }
   syncInProgress = true;
   let currentStatus: Awaited<ReturnType<typeof loadSyncStatus>> | null = null;
   let connectedAccounts: string[] = [];
 
   try {
-    const unlocked = await getUnlockedVault(false);
-    if (!unlocked) return;
+    const unlocked = await getUnlockedVault(options.touchActivity);
+    if (!unlocked) {
+      if (options.throwOnError) {
+        throw new Error('Vault is locked');
+      }
+      return 0;
+    }
+    if (options.touchActivity) {
+      await scheduleAutoLockAlarm();
+    }
 
     const connectedSpaces = unlocked.payload.spaces.filter(
       (s) => !s.deletedAt && s.syncProvider?.type === 'google-drive-appdata',
     );
-    if (connectedSpaces.length === 0) return;
+    if (connectedSpaces.length === 0) return 0;
 
     const granted = await chrome.permissions.contains({ permissions: ['identity'] });
-    if (!granted) return;
+    if (!granted) {
+      if (options.throwOnError) {
+        throw new Error('Missing "identity" permission. Please grant Google Drive access first.');
+      }
+      return 0;
+    }
 
     currentStatus = await loadSyncStatus();
     connectedAccounts = connectedSpaces.map((s) => s.syncProvider!.accountEmailHint);
@@ -653,6 +723,7 @@ async function runSyncCycle(): Promise<void> {
     let workingSlotsUpdatedAt = unlocked.envelope.slotsUpdatedAt;
     let adoptedDek: Uint8Array | undefined;
     let adoptedSlots: KeySlot[] | undefined;
+    let syncedCount = 0;
 
     for (const space of connectedSpaces) {
       const result = await syncSingleSpaceWithRetry({
@@ -663,7 +734,8 @@ async function runSyncCycle(): Promise<void> {
         slotsUpdatedAt: workingSlotsUpdatedAt,
         clientId: settings.googleOAuthClientId,
         tokens,
-        interactiveOnMissingToken: false,
+        interactiveOnMissingToken: options.interactive,
+        remotePassword: options.remotePassword,
       });
       workingVault = result.mergedVault;
       latestEnvelope = result.envelope;
@@ -676,6 +748,7 @@ async function runSyncCycle(): Promise<void> {
         adoptedSlots = result.adoptedSlots;
         workingSlotsUpdatedAt = result.envelope.slotsUpdatedAt ?? Date.now();
       }
+      syncedCount++;
     }
 
     const committed = await commitSyncedVault({
@@ -685,7 +758,12 @@ async function runSyncCycle(): Promise<void> {
       adoptedDek,
       adoptedSlots,
     });
-    if (!committed) return;
+    if (!committed) {
+      if (options.throwOnError) {
+        throw new Error('Vault was locked during sync');
+      }
+      return 0;
+    }
 
     await saveSyncStatus({
       status: 'idle',
@@ -693,6 +771,7 @@ async function runSyncCycle(): Promise<void> {
       needsRemotePassword: false,
       connectedAccounts,
     });
+    return syncedCount;
   } catch (err) {
     if (currentStatus) {
       await saveSyncStatus({
@@ -703,9 +782,94 @@ async function runSyncCycle(): Promise<void> {
         connectedAccounts,
       });
     }
+    if (options.throwOnError) {
+      throw err;
+    }
+    return 0;
   } finally {
     syncInProgress = false;
   }
+}
+
+async function runSyncCycle(): Promise<void> {
+  await executeSyncSpaces({
+    interactive: false,
+    touchActivity: false,
+    throwOnError: false,
+  });
+}
+
+async function dispenseOtpForEntry(
+  unlocked: NonNullable<Awaited<ReturnType<typeof getUnlockedVault>>>,
+  entry: OtpEntry,
+): Promise<RequestedOtpCodeResponse> {
+  if (entry.kind === 'hotp') {
+    const nextCounter = entry.counter ?? 0;
+    const code = await generateHotp(entry.secretBase32, nextCounter, {
+      algorithm: entry.algorithm,
+      digits: entry.digits,
+      kind: 'hotp',
+    });
+    const updatedEntries = unlocked.payload.entries.map((e) =>
+      e.id === entry.id ? { ...e, counter: nextCounter + 1, updatedAt: Date.now() } : e,
+    );
+    await persistUpdatedPayload(
+      unlocked.dek,
+      unlocked.envelope.slots,
+      { spaces: unlocked.payload.spaces, entries: updatedEntries },
+      unlocked.envelope.slotsUpdatedAt,
+    );
+    void runSyncCycle();
+    return {
+      code,
+      remainingSeconds: 30,
+      isNextWindow: false,
+      waitMs: 0,
+    };
+  }
+
+  return generateTotpWithGuard(entry.secretBase32, {
+    algorithm: entry.algorithm,
+    digits: entry.digits,
+    period: entry.period,
+    kind: entry.kind,
+  });
+}
+
+async function buildQrPreviewResponse(
+  draft: OtpEntryDraft,
+  rawUri?: string,
+): Promise<CapturedQrPreviewResponse> {
+  const [unlocked, settings] = await Promise.all([getUnlockedVault(), loadSettings()]);
+  if (!unlocked) {
+    return {
+      found: true,
+      ...(rawUri !== undefined ? { rawUri } : {}),
+      draft,
+      isDuplicate: false,
+      spaces: [],
+      language: settings.language,
+      error: 'VAULT_LOCKED',
+    } satisfies CapturedQrPreviewResponse;
+  }
+
+  const preview = previewDeduplication(unlocked.payload.entries, [draft]);
+  const item = preview.items[0]!;
+  const activeSpaces = unlocked.payload.spaces
+    .filter((s) => !s.deletedAt)
+    .map((s) => ({ id: s.id, label: s.label, colorTag: s.colorTag }));
+
+  return {
+    found: true,
+    ...(rawUri !== undefined ? { rawUri } : {}),
+    draft: item.draft,
+    isDuplicate: item.status === 'duplicate',
+    existingEntryId: item.existingEntryId,
+    existingIssuer: item.existingIssuer,
+    existingAccountName: item.existingAccountName,
+    spaces: activeSpaces,
+    language: settings.language,
+  } satisfies CapturedQrPreviewResponse;
 }
 
 async function handleContentMessage(
@@ -738,19 +902,8 @@ async function handleContentMessage(
     }
 
     case 'CHECK_ORIGIN_APPROVAL': {
-      const pattern = originToMatchPattern(ctx.origin);
-      const granted = await chrome.permissions.contains({ origins: [pattern] });
-      return { approved: granted, origin: ctx.origin };
-    }
-
-    case 'NOTIFY_ORIGIN_APPROVED': {
-      const pattern = originToMatchPattern(ctx.origin);
-      const granted = await chrome.permissions.contains({ origins: [pattern] });
-      if (!granted) {
-        return { ok: false };
-      }
-      await registerOriginScript(ctx.origin);
-      return { ok: true };
+      const approved = await isOriginEffectivelyApproved(ctx.origin);
+      return { approved, origin: ctx.origin };
     }
 
     case 'OPEN_APPROVE_ORIGIN_TAB': {
@@ -786,9 +939,8 @@ async function handleContentMessage(
     }
 
     case 'GET_DOMAIN_CANDIDATES': {
-      const pattern = originToMatchPattern(ctx.origin);
-      const isOriginApproved = await chrome.permissions.contains({ origins: [pattern] });
       const [unlocked, settings] = await Promise.all([getUnlockedVault(), loadSettings()]);
+      const isOriginApproved = await isOriginEffectivelyApproved(ctx.origin, settings);
 
       if (!unlocked) {
         const resp: DomainCandidatesResponse = {
@@ -904,72 +1056,12 @@ async function handleContentMessage(
           await setSessionLoginHints(hints.filter((h) => h.tabId !== ctx.tabId));
         }
 
-        if (entry.kind === 'hotp') {
-          const nextCounter = entry.counter ?? 0;
-          const code = await generateHotp(entry.secretBase32, nextCounter, {
-            algorithm: entry.algorithm,
-            digits: entry.digits,
-            kind: 'hotp',
-          });
-          const updatedEntries = unlocked.payload.entries.map((e) =>
-            e.id === entry.id ? { ...e, counter: nextCounter + 1, updatedAt: Date.now() } : e,
-          );
-          await persistUpdatedPayload(
-            unlocked.dek,
-            unlocked.envelope.slots,
-            { spaces: unlocked.payload.spaces, entries: updatedEntries },
-            unlocked.envelope.slotsUpdatedAt,
-          );
-          void runSyncCycle();
-          const resp: RequestedOtpCodeResponse = {
-            code,
-            remainingSeconds: 30,
-            isNextWindow: false,
-            waitMs: 0,
-          };
-          return resp;
-        }
-
-        const guarded = await generateTotpWithGuard(entry.secretBase32, {
-          algorithm: entry.algorithm,
-          digits: entry.digits,
-          period: entry.period,
-          kind: entry.kind,
-        });
-        return guarded satisfies RequestedOtpCodeResponse;
+        return dispenseOtpForEntry(unlocked, entry);
       });
     }
 
     case 'CHECK_QR_DRAFT_STATUS': {
-      const [unlocked, settings] = await Promise.all([getUnlockedVault(), loadSettings()]);
-      if (!unlocked) {
-        const resp: CapturedQrPreviewResponse = {
-          found: true,
-          draft: msg.draft,
-          isDuplicate: false,
-          spaces: [],
-          language: settings.language,
-          error: 'VAULT_LOCKED',
-        };
-        return resp;
-      }
-
-      const preview = previewDeduplication(unlocked.payload.entries, [msg.draft]);
-      const item = preview.items[0]!;
-      const activeSpaces = unlocked.payload.spaces
-        .filter((s) => !s.deletedAt)
-        .map((s) => ({ id: s.id, label: s.label, colorTag: s.colorTag }));
-
-      return {
-        found: true,
-        draft: item.draft,
-        isDuplicate: item.status === 'duplicate',
-        existingEntryId: item.existingEntryId,
-        existingIssuer: item.existingIssuer,
-        existingAccountName: item.existingAccountName,
-        spaces: activeSpaces,
-        language: settings.language,
-      } satisfies CapturedQrPreviewResponse;
+      return buildQrPreviewResponse(msg.draft);
     }
 
     case 'CAPTURE_QR_REGION': {
@@ -1006,36 +1098,7 @@ async function handleContentMessage(
           ctx.tabUrl,
         );
 
-        const [unlocked, settings] = await Promise.all([getUnlockedVault(), loadSettings()]);
-        if (!unlocked) {
-          return {
-            found: true,
-            rawUri: otpUri,
-            draft,
-            isDuplicate: false,
-            spaces: [],
-            language: settings.language,
-            error: 'VAULT_LOCKED',
-          } satisfies CapturedQrPreviewResponse;
-        }
-
-        const preview = previewDeduplication(unlocked.payload.entries, [draft]);
-        const item = preview.items[0]!;
-        const activeSpaces = unlocked.payload.spaces
-          .filter((s) => !s.deletedAt)
-          .map((s) => ({ id: s.id, label: s.label, colorTag: s.colorTag }));
-
-        return {
-          found: true,
-          rawUri: otpUri,
-          draft: item.draft,
-          isDuplicate: item.status === 'duplicate',
-          existingEntryId: item.existingEntryId,
-          existingIssuer: item.existingIssuer,
-          existingAccountName: item.existingAccountName,
-          spaces: activeSpaces,
-          language: settings.language,
-        } satisfies CapturedQrPreviewResponse;
+        return buildQrPreviewResponse(draft, otpUri);
       } catch (err) {
         return {
           found: false,
@@ -1210,7 +1273,7 @@ async function handleExtensionMessage(
   switch (msg.type) {
     case 'GET_VAULT_STATUS': {
       const envelope = await loadEncryptedVault();
-      let dek = await getSessionDek();
+      let dek = await getEffectiveSessionDek();
       if (!dek || !envelope) {
         clearUnlockedVaultCache();
       } else if (await isSessionIdleExpired()) {
@@ -1242,12 +1305,22 @@ async function handleExtensionMessage(
         if (!(profileName in KDF_PROFILES)) {
           throw new Error('Invalid KDF profile');
         }
-        const { personal: personalLabel, work: workLabel } = getDefaultSpaceLabels(settings.language);
+        const { t: localeStrings } = getTranslations(settings.language);
         const now = Date.now();
         const initialPayload: VaultPayload = {
           spaces: [
-            { id: globalThis.crypto.randomUUID(), label: personalLabel, colorTag: '#10b981', updatedAt: now },
-            { id: globalThis.crypto.randomUUID(), label: workLabel, colorTag: '#38bdf8', updatedAt: now },
+            {
+              id: globalThis.crypto.randomUUID(),
+              label: localeStrings.spaces.defaultPersonal,
+              colorTag: '#10b981',
+              updatedAt: now,
+            },
+            {
+              id: globalThis.crypto.randomUUID(),
+              label: localeStrings.spaces.defaultWork,
+              colorTag: '#38bdf8',
+              updatedAt: now,
+            },
           ],
           entries: [],
         };
@@ -1259,6 +1332,9 @@ async function handleExtensionMessage(
         await saveEncryptedVault(envelope);
         await withSettingsLock(() => saveSettings({ kdfProfile: profileName }));
         await setSessionDek(dek);
+        if (settings.keepUnlockedAcrossRestarts) {
+          await setPersistedDek(dek);
+        }
         setUnlockedVaultCache(dek, envelope, initialPayload);
         await scheduleAutoLockAlarm();
         return { ok: true };
@@ -1274,11 +1350,15 @@ async function handleExtensionMessage(
         if (!envelope) throw new Error('Vault has not been initialized');
         const { dek, payload } = await unlockEnvelopeWithPassword(envelope, msg.password);
         await setSessionDek(dek);
+        const settings = await loadSettings();
+        if (settings.keepUnlockedAcrossRestarts) {
+          await setPersistedDek(dek);
+        }
         setUnlockedVaultCache(dek, envelope, payload);
         await scheduleAutoLockAlarm();
         void runSyncCycle();
-        void resumePendingUnlockTab();
-        return { ok: true };
+        const resumedPendingTab = await resumePendingUnlockTab();
+        return { ok: true, resumedPendingTab };
       });
     }
 
@@ -1300,11 +1380,15 @@ async function handleExtensionMessage(
           hexToBytes(msg.prfOutputHex),
         );
         await setSessionDek(dek);
+        const settings = await loadSettings();
+        if (settings.keepUnlockedAcrossRestarts) {
+          await setPersistedDek(dek);
+        }
         setUnlockedVaultCache(dek, envelope, payload);
         await scheduleAutoLockAlarm();
         void runSyncCycle();
-        void resumePendingUnlockTab();
-        return { ok: true };
+        const resumedPendingTab = await resumePendingUnlockTab();
+        return { ok: true, resumedPendingTab };
       });
     }
 
@@ -1315,17 +1399,11 @@ async function handleExtensionMessage(
       });
     }
 
-    case 'TOUCH_ACTIVITY': {
-      const unlocked = await getUnlockedVault(true);
-      if (unlocked) await scheduleAutoLockAlarm();
-      return { ok: Boolean(unlocked) };
-    }
-
     case 'GET_VAULT_SNAPSHOT': {
       const unlocked = await getUnlockedVault();
       if (!unlocked) throw new Error('Vault is locked');
       await scheduleAutoLockAlarm();
-      const settings = sanitizeSettings(await loadSettings());
+      const settings = await loadSettings();
       const syncStatus = await loadSyncStatus();
       return {
         payload: unlocked.payload,
@@ -1458,30 +1536,6 @@ async function handleExtensionMessage(
       });
     }
 
-    case 'IMPORT_ENTRIES': {
-      if (!Array.isArray(msg.entries)) {
-        throw new Error('Invalid entries list');
-      }
-      return withVaultLock(async () => {
-        const unlocked = await getUnlockedVault();
-        if (!unlocked) throw new Error('Vault is locked');
-        await scheduleAutoLockAlarm();
-        const enrichedIncoming = msg.entries.map((e) => ({
-          ...e,
-          allowedDomains: enrichAllowedDomains(e.allowedDomains ?? [], e.issuer),
-        }));
-        const nextSpaces = Array.isArray(msg.spaces) ? msg.spaces : unlocked.payload.spaces;
-        await persistUpdatedPayload(
-          unlocked.dek,
-          unlocked.envelope.slots,
-          { spaces: nextSpaces, entries: enrichedIncoming },
-          unlocked.envelope.slotsUpdatedAt,
-        );
-        void runSyncCycle();
-        return { ok: true };
-      });
-    }
-
     case 'IMPORT_DRAFTS': {
       if (!Array.isArray(msg.drafts)) {
         throw new Error('Invalid drafts list');
@@ -1538,29 +1592,20 @@ async function handleExtensionMessage(
         } catch {
           throw new Error('Invalid backup JSON');
         }
-        const candidate = rawParsed as Partial<EncryptedVaultEnvelope> | null;
-        if (
-          !candidate ||
-          typeof candidate !== 'object' ||
-          candidate.version !== 2 ||
-          !Array.isArray(candidate.slots) ||
-          candidate.slots.length === 0 ||
-          typeof candidate.payloadNonceHex !== 'string' ||
-          !/^[0-9a-f]{24}$/i.test(candidate.payloadNonceHex) ||
-          typeof candidate.ciphertextBase64 !== 'string' ||
-          candidate.ciphertextBase64.length === 0 ||
-          typeof candidate.updatedAt !== 'number' ||
-          !Number.isFinite(candidate.updatedAt)
-        ) {
+        if (!isValidEncryptedVaultEnvelopeV2(rawParsed)) {
           throw new Error('Invalid EncryptedVaultEnvelope v2 backup');
         }
 
-        const envelope = candidate as EncryptedVaultEnvelope;
-        const { dek } = await unlockEnvelopeWithPassword(envelope, msg.password);
-        const payload = await decryptVaultPayload(dek, envelope);
+        const envelope = rawParsed;
+        const { dek, payload } = await unlockEnvelopeWithPassword(envelope, msg.password);
         clearUnlockedVaultCache();
         await saveEncryptedVault(envelope);
         await setSessionDek(dek);
+        const settings = await loadSettings();
+        if (settings.keepUnlockedAcrossRestarts) {
+          await setPersistedDek(dek);
+        }
+        setUnlockedVaultCache(dek, envelope, payload);
         await scheduleAutoLockAlarm();
         void runSyncCycle();
         return {
@@ -1629,6 +1674,23 @@ async function handleExtensionMessage(
           { spaces: nextSpaces, entries: nextEntries },
           unlocked.envelope.slotsUpdatedAt,
         );
+        const deletedEmail = targetSpace.syncProvider?.accountEmailHint?.toLowerCase();
+        const remainingConnected = nextSpaces
+          .filter((s) => !s.deletedAt && s.syncProvider)
+          .map((s) => s.syncProvider!.accountEmailHint);
+        if (
+          deletedEmail &&
+          !remainingConnected.some((email) => email.toLowerCase() === deletedEmail)
+        ) {
+          await removeSessionGoogleToken(deletedEmail);
+        }
+        if (deletedEmail) {
+          const currentStatus = await loadSyncStatus();
+          await saveSyncStatus({
+            ...currentStatus,
+            connectedAccounts: remainingConnected,
+          });
+        }
         void runSyncCycle();
         return { ok: true };
       });
@@ -1641,33 +1703,7 @@ async function handleExtensionMessage(
         await scheduleAutoLockAlarm();
         const entry = unlocked.payload.entries.find((e) => !e.deletedAt && e.id === msg.entryId);
         if (!entry) throw new Error('Entry not found');
-        if (entry.kind === 'hotp') {
-          const counter = entry.counter ?? 0;
-          const code = await generateHotp(entry.secretBase32, counter, {
-            algorithm: entry.algorithm,
-            digits: entry.digits,
-            kind: 'hotp',
-          });
-          await persistUpdatedPayload(
-            unlocked.dek,
-            unlocked.envelope.slots,
-            {
-              spaces: unlocked.payload.spaces,
-              entries: unlocked.payload.entries.map((e) =>
-                e.id === entry.id ? { ...e, counter: counter + 1, updatedAt: Date.now() } : e,
-              ),
-            },
-            unlocked.envelope.slotsUpdatedAt,
-          );
-          void runSyncCycle();
-          return { code, remainingSeconds: 30, isNextWindow: false, waitMs: 0 };
-        }
-        return generateTotpWithGuard(entry.secretBase32, {
-          algorithm: entry.algorithm,
-          digits: entry.digits,
-          period: entry.period,
-          kind: entry.kind,
-        });
+        return dispenseOtpForEntry(unlocked, entry);
       });
     }
 
@@ -1745,28 +1781,31 @@ async function handleExtensionMessage(
     }
 
     case 'GET_SETTINGS': {
-      return sanitizeSettings(await loadSettings());
+      return loadSettings();
     }
 
     case 'UPDATE_SETTINGS': {
       if (!msg.patch || typeof msg.patch !== 'object') {
         throw new Error('Invalid settings patch');
       }
-      const {
-        keepassxcEnabled: _ke,
-        keepassxcDatabaseHash: _kh,
-        keepassxcKeyPair: _kp,
-        ...safePatch
-      } = msg.patch;
       const updated = await withSettingsLock(async () => {
-        const next = await saveSettings({ ...safePatch, keepassxcEnabled: false });
-        if (safePatch.approvedOrigins !== undefined) {
+        const next = await saveSettings(msg.patch);
+        if (msg.patch.keepUnlockedAcrossRestarts === true) {
+          const dek = await getSessionDek();
+          if (dek) await setPersistedDek(dek);
+        } else if (msg.patch.keepUnlockedAcrossRestarts === false) {
+          await clearPersistedDek();
+        }
+        if (
+          msg.patch.approvedOrigins !== undefined ||
+          msg.patch.autoDetectAllSites !== undefined
+        ) {
           await syncRegisteredContentScripts(next);
         }
         return next;
       });
       await scheduleAutoLockAlarm();
-      return sanitizeSettings(updated);
+      return updated;
     }
 
     case 'VERIFY_VAULT_INTEGRITY': {
@@ -1919,121 +1958,82 @@ async function handleExtensionMessage(
     }
 
     case 'SYNC_NOW': {
-      if (syncInProgress) {
-        throw new Error('Sync already in progress');
-      }
-      syncInProgress = true;
-      let currentStatus: Awaited<ReturnType<typeof loadSyncStatus>> | null = null;
-      let connectedAccounts: string[] = [];
-
-      try {
-        const unlocked = await getUnlockedVault();
-        if (!unlocked) throw new Error('Vault is locked');
-        await scheduleAutoLockAlarm();
-
-        const settings = await loadSettings();
-        const connectedSpaces = unlocked.payload.spaces.filter(
-          (s) => !s.deletedAt && s.syncProvider?.type === 'google-drive-appdata',
-        );
-        if (connectedSpaces.length === 0) {
-          return { synced: 0 };
-        }
-
-        const granted = await chrome.permissions.contains({ permissions: ['identity'] });
-        if (!granted) {
-          throw new Error('Missing "identity" permission. Please grant Google Drive access first.');
-        }
-
-        currentStatus = await loadSyncStatus();
-        connectedAccounts = connectedSpaces.map((s) => s.syncProvider!.accountEmailHint);
-        await saveSyncStatus({
-          ...currentStatus,
-          status: 'syncing',
-          needsRemotePassword: false,
-          lastError: undefined,
-          connectedAccounts,
-        });
-
-        const tokens = await getSessionGoogleTokens();
-        const snapshotUpdatedAt = unlocked.envelope.updatedAt;
-        let workingVault = unlocked.payload;
-        let latestEnvelope = unlocked.envelope;
-        let workingDek: Uint8Array = unlocked.dek;
-        let workingSlots = unlocked.envelope.slots;
-        let workingSlotsUpdatedAt = unlocked.envelope.slotsUpdatedAt;
-        let adoptedDek: Uint8Array | undefined;
-        let adoptedSlots: KeySlot[] | undefined;
-        let syncedCount = 0;
-
-        for (const space of connectedSpaces) {
-          const res = await syncSingleSpaceWithRetry({
-            space,
-            localVault: workingVault,
-            slots: workingSlots,
-            dek: workingDek,
-            slotsUpdatedAt: workingSlotsUpdatedAt,
-            clientId: settings.googleOAuthClientId,
-            tokens,
-            interactiveOnMissingToken: true,
-            remotePassword: msg.remotePassword,
-          });
-          workingVault = res.mergedVault;
-          latestEnvelope = res.envelope;
-          if (res.adoptedDek) {
-            workingDek = res.adoptedDek;
-            adoptedDek = res.adoptedDek;
-          }
-          if (res.adoptedSlots) {
-            workingSlots = res.adoptedSlots;
-            adoptedSlots = res.adoptedSlots;
-            workingSlotsUpdatedAt = res.envelope.slotsUpdatedAt ?? Date.now();
-          }
-          syncedCount++;
-        }
-
-        const committed = await commitSyncedVault({
-          snapshotUpdatedAt,
-          workingVault,
-          latestEnvelope,
-          adoptedDek,
-          adoptedSlots,
-        });
-        if (!committed) {
-          throw new Error('Vault was locked during sync');
-        }
-
-        await saveSyncStatus({
-          status: 'idle',
-          lastSyncedAt: Date.now(),
-          needsRemotePassword: false,
-          connectedAccounts,
-        });
-        return { synced: syncedCount };
-      } catch (err) {
-        if (currentStatus) {
-          await saveSyncStatus({
-            ...currentStatus,
-            status: 'error',
-            needsRemotePassword: matchesSyncMarker(err, REMOTE_VAULT_PASSPHRASE_REQUIRED),
-            lastError: err instanceof Error ? err.message : String(err),
-            connectedAccounts,
-          });
-        }
-        throw err;
-      } finally {
-        syncInProgress = false;
-      }
-    }
-
-    case 'GET_SYNC_STATUS': {
-      return loadSyncStatus();
+      const synced = await executeSyncSpaces({
+        interactive: true,
+        touchActivity: true,
+        remotePassword: msg.remotePassword,
+        throwOnError: true,
+      });
+      return { synced };
     }
 
     case 'REGISTER_ORIGIN_SCRIPT': {
       const origin = extractOrigin(msg.origin);
       if (!origin) throw new Error('Invalid origin');
+      const pattern = originToMatchPattern(origin);
+      const granted = await chrome.permissions.contains({ origins: [pattern] });
+      if (!granted) {
+        throw new Error('Origin permission not granted');
+      }
       const updated = await registerOriginScript(origin);
       return { approvedOrigins: updated.approvedOrigins };
+    }
+
+    case 'REGISTER_ORIGIN_SCRIPTS_BULK': {
+      if (!Array.isArray(msg.origins)) {
+        throw new Error('Invalid origins list');
+      }
+      const grantedOrigins: string[] = [];
+      for (const raw of msg.origins) {
+        const origin = extractOrigin(raw);
+        if (!origin || !origin.startsWith('https://')) continue;
+        try {
+          const granted = await chrome.permissions.contains({
+            origins: [originToMatchPattern(origin)],
+          });
+          if (granted) grantedOrigins.push(origin);
+        } catch {
+          // Skip invalid or ungranted origin
+        }
+      }
+      let addedCount = 0;
+      const updated = await withSettingsLock(async () => {
+        const settings = await loadSettings();
+        const existingSet = new Set(settings.approvedOrigins);
+        const merged = [...settings.approvedOrigins];
+        for (const origin of grantedOrigins) {
+          if (!existingSet.has(origin)) {
+            existingSet.add(origin);
+            merged.push(origin);
+            addedCount++;
+          }
+        }
+        const next = await saveSettings({ approvedOrigins: merged });
+        await syncRegisteredContentScripts(next);
+        return next;
+      });
+      return { approvedOrigins: updated.approvedOrigins, addedCount };
+    }
+
+    case 'SET_AUTO_DETECT_ALL_SITES': {
+      const enabled = Boolean(msg.enabled);
+      if (enabled) {
+        const granted = await isAllHttpsGranted();
+        if (!granted) {
+          throw new Error('All-sites permission not granted');
+        }
+      } else {
+        await chrome.permissions.remove({ origins: ['https://*/*'] }).catch(() => undefined);
+      }
+      const updated = await withSettingsLock(async () => {
+        const next = await saveSettings({ autoDetectAllSites: enabled });
+        await syncRegisteredContentScripts(next);
+        return next;
+      });
+      return {
+        autoDetectAllSites: updated.autoDetectAllSites,
+        approvedOrigins: updated.approvedOrigins,
+      };
     }
 
     case 'UNREGISTER_ORIGIN_SCRIPT': {
@@ -2056,9 +2056,51 @@ async function handleExtensionMessage(
       return { approvedOrigins: updated.approvedOrigins };
     }
 
-    case 'KEEPASSXC_TEST_ASSOCIATE':
-    case 'KEEPASSXC_GET_TOTP_FOR_URL': {
-      throw new Error('KeePassXC integration is disabled in ZeroLatch v1.0');
+    case 'AUTOFILL_ACTIVE_TAB_ENTRY': {
+      if (typeof msg.entryId !== 'string' || msg.entryId.length === 0) {
+        throw new Error('OTP entry not found');
+      }
+      const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!activeTab?.id || !activeTab.url) {
+        throw new Error('No active browser tab');
+      }
+      const tabId = activeTab.id;
+      const tabUrl = activeTab.url;
+
+      const otp = await withVaultLock(async () => {
+        const unlocked = await getUnlockedVault();
+        if (!unlocked) throw new Error('Vault is locked');
+        await scheduleAutoLockAlarm();
+        const entry = unlocked.payload.entries.find((e) => !e.deletedAt && e.id === msg.entryId);
+        if (!entry) throw new Error('OTP entry not found');
+        if (!doesEntryMatchPage(tabUrl, entry)) {
+          throw new Error('Domain mismatch: refused to dispense OTP for unauthorized origin');
+        }
+        return dispenseOtpForEntry(unlocked, entry);
+      });
+
+      if (otp.waitMs > 0) {
+        await new Promise((r) => setTimeout(r, Math.min(otp.waitMs + 40, 2100)));
+      }
+
+      let resp: { filled?: boolean } | undefined;
+      try {
+        resp = (await chrome.tabs.sendMessage(tabId, {
+          type: 'ZEROLATCH_FILL_CODE',
+          code: otp.code,
+        })) as { filled?: boolean } | undefined;
+      } catch {
+        await chrome.scripting.executeScript({
+          target: { tabId, allFrames: false },
+          files: ['content-scripts/autofill.js'],
+        });
+        await new Promise((r) => setTimeout(r, 80));
+        resp = (await chrome.tabs
+          .sendMessage(tabId, { type: 'ZEROLATCH_FILL_CODE', code: otp.code })
+          .catch(() => undefined)) as { filled?: boolean } | undefined;
+      }
+
+      return { filled: Boolean(resp?.filled), code: otp.code };
     }
 
     case 'SYNC_ACTION_ICON': {
@@ -2156,7 +2198,6 @@ export default defineBackground({
         msg.type === 'CAPTURE_QR_REGION' ||
         msg.type === 'ENROLL_QR_ENTRY' ||
         msg.type === 'CHECK_ORIGIN_APPROVAL' ||
-        msg.type === 'NOTIFY_ORIGIN_APPROVED' ||
         msg.type === 'OPEN_APPROVE_ORIGIN_TAB' ||
         msg.type === 'OPEN_UNLOCK_PROMPT';
 

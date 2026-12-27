@@ -211,4 +211,34 @@ describe('QR Enrollment Scanner', () => {
     decodeImgSpy.mockRestore();
     decodeSvgSpy.mockRestore();
   });
+
+  it('falls back to cors-screenshot for same-origin <img> when WASM decode throws', async () => {
+    const decodeImgSpy = vi
+      .spyOn(qrScanner, 'decodeQrFromImageSource')
+      .mockRejectedValue(new Error('CSP blocked WASM'));
+    const decodeRasterSpy = vi
+      .spyOn(qrScanner, 'decodeQrFromImgElement')
+      .mockRejectedValue(new Error('CSP blocked WASM'));
+
+    document.body.innerHTML = `
+      <div class="twofa-setup">
+        <p>Scan this QR code for 2FA setup</p>
+        <img id="same-origin-qr" src="https://github.com/2fa/qr.png" />
+      </div>
+    `;
+    const img = document.getElementById('same-origin-qr') as HTMLImageElement;
+    Object.defineProperty(img, 'complete', { value: true, configurable: true });
+    Object.defineProperty(img, 'naturalWidth', { value: 220, configurable: true });
+    img.getBoundingClientRect = () =>
+      ({ left: 20, top: 20, right: 240, bottom: 240, width: 220, height: 220 }) as DOMRect;
+
+    const res = await scanPageForQrEnrollment(document, { allowCorsScreenshot: true });
+    expect(decodeImgSpy).toHaveBeenCalledTimes(1);
+    expect(decodeRasterSpy).toHaveBeenCalledTimes(1);
+    expect(res?.tier).toBe('cors-screenshot');
+    expect(res?.sourceElement).toBe(img);
+
+    decodeImgSpy.mockRestore();
+    decodeRasterSpy.mockRestore();
+  });
 });

@@ -1,5 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  ChevronDown,
   Cloud,
   Eye,
   EyeOff,
@@ -18,21 +19,25 @@ import { BRAND } from '../../src/config/brand';
 import {
   doesEntryMatchPage,
   extractEtldPlusOne,
+  extractOrigin,
   suggestDomainsForIssuer,
 } from '../../src/core/autofill/domainMatcher';
 import { isValidBase32, normalizeBase32 } from '../../src/core/crypto/base32';
+import { isValidEncryptedVaultEnvelopeV2 } from '../../src/core/crypto/envelope';
 import { calibrateArgon2id } from '../../src/core/crypto/kdf';
 import { type TranslationDict, translateError } from '../../src/core/i18n';
 import type {
   VaultSnapshotResponse,
   VaultStatusResponse,
 } from '../../src/core/messaging/protocol';
-import { getTotpWindowInfo } from '../../src/core/otp/totp';
+import { clearTotpKeyCache, getTotpWindowInfo } from '../../src/core/otp/totp';
 import { parseOtpAuthUri } from '../../src/core/otp/uri';
 import type {
   KdfProfileName,
+  OtpAlgorithm,
   OtpEntry,
   OtpEntryDraft,
+  OtpKind,
   ZeroLatchSettings,
 } from '../../src/core/types';
 import { sendExtensionMessage } from '../../src/ui/client';
@@ -40,34 +45,189 @@ import { GitHubPill } from '../../src/ui/components/GitHubPill';
 import { QrCodeModal } from '../../src/ui/components/QrCodeModal';
 import { Select } from '../../src/ui/components/Select';
 import { ZeroLatchLogo } from '../../src/ui/components/ZeroLatchLogo';
+import { evaluatePasswordStrength } from '../../src/ui/passwordStrength';
 import { useI18n } from '../../src/ui/useI18n';
 import { useTheme } from '../../src/ui/useTheme';
 import { useOtpCodes } from './clock';
 import { EntryRow } from './EntryRow';
 
-function evaluatePasswordStrength(pw: string): 0 | 1 | 2 | 3 {
-  if (!pw) return 0;
-  let score = 0;
-  if (pw.length >= 8) score++;
-  if (pw.length >= 12 && (/[A-Z]/.test(pw) || /[0-9]/.test(pw))) score++;
-  if (pw.length >= 14 && /[^A-Za-z0-9]/.test(pw)) score++;
-  return Math.max(1, score) as 1 | 2 | 3;
-}
-
 function isValidVaultEnvelopeJson(raw: string): boolean {
   try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    return Boolean(
-      parsed &&
-        typeof parsed === 'object' &&
-        parsed.version === 2 &&
-        Array.isArray(parsed.slots) &&
-        typeof parsed.payloadNonceHex === 'string' &&
-        typeof parsed.ciphertextBase64 === 'string',
-    );
+    return isValidEncryptedVaultEnvelopeV2(JSON.parse(raw));
   } catch {
     return false;
   }
+}
+
+function parseTagsInput(raw: string): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(',')
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+    ),
+  );
+}
+
+function parseDigitsSelect(raw: string, kind: OtpKind): 5 | 6 | 7 | 8 {
+  if (kind === 'steam') return 5;
+  const n = Number.parseInt(raw, 10);
+  return n === 5 || n === 6 || n === 7 || n === 8 ? n : 6;
+}
+
+function parsePeriodInput(raw: string): number {
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 && n <= 86400 ? n : 30;
+}
+
+function parseCounterInput(raw: string): number {
+  const n = Number.parseInt(raw, 10);
+  return Number.isInteger(n) && n >= 0 ? n : 0;
+}
+
+function EntryAdvancedFields({
+  open,
+  onToggle,
+  kind,
+  onKindChange,
+  algorithm,
+  onAlgorithmChange,
+  digits,
+  onDigitsChange,
+  period,
+  onPeriodChange,
+  counter,
+  onCounterChange,
+  tags,
+  onTagsChange,
+  t,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  kind: OtpKind;
+  onKindChange: (kind: OtpKind) => void;
+  algorithm: OtpAlgorithm;
+  onAlgorithmChange: (alg: OtpAlgorithm) => void;
+  digits: 5 | 6 | 7 | 8;
+  onDigitsChange: (d: 5 | 6 | 7 | 8) => void;
+  period: string;
+  onPeriodChange: (v: string) => void;
+  counter: string;
+  onCounterChange: (v: string) => void;
+  tags: string;
+  onTagsChange: (v: string) => void;
+  t: TranslationDict;
+}) {
+  return (
+    <div className="rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)]">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-[var(--zl-text-muted)] transition hover:text-[var(--zl-text)]"
+      >
+        <span>{t.popup.advancedOptions}</span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+          strokeWidth={1.5}
+        />
+      </button>
+      {open && (
+        <div className="grid grid-cols-2 gap-2 border-t border-[var(--zl-border)] p-2.5">
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-medium text-[var(--zl-text-muted)]">
+              {t.popup.typeLabel}
+            </span>
+            <Select
+              value={kind}
+              onChange={(e) => {
+                const next = e.target.value as OtpKind;
+                onKindChange(next);
+                if (next === 'steam') onDigitsChange(5);
+                else if (digits === 5) onDigitsChange(6);
+              }}
+              className="!bg-[var(--zl-surface)] !py-1 !pr-7 !pl-2"
+            >
+              <option value="totp">TOTP</option>
+              <option value="hotp">HOTP</option>
+              <option value="steam">Steam</option>
+            </Select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-medium text-[var(--zl-text-muted)]">
+              {t.popup.algorithmLabel}
+            </span>
+            <Select
+              value={algorithm}
+              onChange={(e) => onAlgorithmChange(e.target.value as OtpAlgorithm)}
+              className="!bg-[var(--zl-surface)] !py-1 !pr-7 !pl-2"
+            >
+              <option value="SHA1">SHA-1</option>
+              <option value="SHA256">SHA-256</option>
+              <option value="SHA512">SHA-512</option>
+            </Select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-medium text-[var(--zl-text-muted)]">
+              {t.popup.digitsLabel}
+            </span>
+            <Select
+              value={String(kind === 'steam' ? 5 : digits)}
+              disabled={kind === 'steam'}
+              onChange={(e) => onDigitsChange(parseDigitsSelect(e.target.value, kind))}
+              className="!bg-[var(--zl-surface)] !py-1 !pr-7 !pl-2 disabled:opacity-60"
+            >
+              <option value="5">5</option>
+              <option value="6">6</option>
+              <option value="7">7</option>
+              <option value="8">8</option>
+            </Select>
+          </label>
+          {kind === 'hotp' ? (
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] font-medium text-[var(--zl-text-muted)]">
+                {t.popup.counterLabel}
+              </span>
+              <input
+                type="number"
+                min={0}
+                value={counter}
+                onChange={(e) => onCounterChange(e.target.value)}
+                className="zl-tabular rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-surface)] px-2 py-1 text-xs text-[var(--zl-text)] focus:border-[var(--zl-accent)] focus:outline-none"
+              />
+            </label>
+          ) : (
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] font-medium text-[var(--zl-text-muted)]">
+                {t.popup.periodLabel}
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={86400}
+                value={period}
+                onChange={(e) => onPeriodChange(e.target.value)}
+                className="zl-tabular rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-surface)] px-2 py-1 text-xs text-[var(--zl-text)] focus:border-[var(--zl-accent)] focus:outline-none"
+              />
+            </label>
+          )}
+          <label className="col-span-2 flex flex-col gap-1">
+            <span className="text-[10px] font-medium text-[var(--zl-text-muted)]">
+              {t.popup.tagsLabel}
+            </span>
+            <input
+              type="text"
+              value={tags}
+              onChange={(e) => onTagsChange(e.target.value)}
+              placeholder="work, cloud"
+              className="rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-surface)] px-2 py-1 text-xs text-[var(--zl-text)] focus:border-[var(--zl-accent)] focus:outline-none"
+            />
+          </label>
+        </div>
+      )}
+    </div>
+  );
 }
 
 const AddEntryDialog = memo(function AddEntryDialog({
@@ -91,6 +251,13 @@ const AddEntryDialog = memo(function AddEntryDialog({
   const [secret, setSecret] = useState('');
   const [domains, setDomains] = useState('');
   const [spaceId, setSpaceId] = useState(spaces[0]?.id ?? '');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [kind, setKind] = useState<OtpKind>('totp');
+  const [algorithm, setAlgorithm] = useState<OtpAlgorithm>('SHA1');
+  const [digits, setDigits] = useState<5 | 6 | 7 | 8>(6);
+  const [period, setPeriod] = useState('30');
+  const [counter, setCounter] = useState('0');
+  const [tags, setTags] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const wasOpenRef = useRef(false);
@@ -103,6 +270,13 @@ const AddEntryDialog = memo(function AddEntryDialog({
       setSecret('');
       setDomains('');
       setSpaceId(spaces[0]?.id ?? '');
+      setAdvancedOpen(false);
+      setKind('totp');
+      setAlgorithm('SHA1');
+      setDigits(6);
+      setPeriod('30');
+      setCounter('0');
+      setTags('');
       setError(null);
     }
     wasOpenRef.current = open;
@@ -122,6 +296,11 @@ const AddEntryDialog = memo(function AddEntryDialog({
         setIssuer(parsed.issuer);
         setAccountName(parsed.accountName);
         setSecret(parsed.secretBase32);
+        setKind(parsed.kind);
+        setAlgorithm(parsed.algorithm);
+        setDigits(parsed.digits);
+        setPeriod(String(parsed.period));
+        setCounter(String(parsed.counter ?? 0));
         const suggested = suggestDomainsForIssuer(parsed.issuer);
         if (suggested.length > 0 && !domains) {
           setDomains(suggested.join(', '));
@@ -150,33 +329,21 @@ const AddEntryDialog = memo(function AddEntryDialog({
 
     setSaving(true);
     try {
-      let draft: OtpEntryDraft | null = null;
-      if (uriInput.trim().toLowerCase().startsWith('otpauth://')) {
-        try {
-          draft = parseOtpAuthUri(uriInput.trim());
-        } catch {
-          draft = null;
-        }
-      }
-      if (draft) {
-        draft.issuer = issuer.trim() || draft.issuer;
-        draft.accountName = accountName.trim() || draft.accountName;
-        draft.secretBase32 = normSecret;
-      } else {
-        draft = {
-          issuer: issuer.trim() || t.popup.unknownService,
-          accountName: accountName.trim() || issuer.trim() || t.popup.defaultAccount,
-          secretBase32: normSecret,
-          kind: 'totp',
-          algorithm: 'SHA1',
-          digits: 6,
-          period: 30,
-        };
-      }
-      draft.allowedDomains = domains
-        .split(/[,\s]+/)
-        .map((d) => d.trim().toLowerCase())
-        .filter(Boolean);
+      const draft: OtpEntryDraft = {
+        issuer: issuer.trim() || t.popup.unknownService,
+        accountName: accountName.trim() || issuer.trim() || t.popup.defaultAccount,
+        secretBase32: normSecret,
+        kind,
+        algorithm,
+        digits: kind === 'steam' ? 5 : digits,
+        period: parsePeriodInput(period),
+        ...(kind === 'hotp' ? { counter: parseCounterInput(counter) } : {}),
+        allowedDomains: domains
+          .split(/[,\s]+/)
+          .map((d) => d.trim().toLowerCase())
+          .filter(Boolean),
+        tags: parseTagsInput(tags),
+      };
 
       await sendExtensionMessage({
         type: 'ADD_ENTRY',
@@ -346,6 +513,24 @@ const AddEntryDialog = memo(function AddEntryDialog({
               </label>
             </div>
 
+            <EntryAdvancedFields
+              open={advancedOpen}
+              onToggle={() => setAdvancedOpen((v) => !v)}
+              kind={kind}
+              onKindChange={setKind}
+              algorithm={algorithm}
+              onAlgorithmChange={setAlgorithm}
+              digits={digits}
+              onDigitsChange={setDigits}
+              period={period}
+              onPeriodChange={setPeriod}
+              counter={counter}
+              onCounterChange={setCounter}
+              tags={tags}
+              onTagsChange={setTags}
+              t={t}
+            />
+
             {error && (
               <p
                 style={{
@@ -403,6 +588,13 @@ const EditEntryDialog = memo(function EditEntryDialog({
   const [accountName, setAccountName] = useState('');
   const [domains, setDomains] = useState('');
   const [spaceId, setSpaceId] = useState('');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [kind, setKind] = useState<OtpKind>('totp');
+  const [algorithm, setAlgorithm] = useState<OtpAlgorithm>('SHA1');
+  const [digits, setDigits] = useState<5 | 6 | 7 | 8>(6);
+  const [period, setPeriod] = useState('30');
+  const [counter, setCounter] = useState('0');
+  const [tags, setTags] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -414,6 +606,13 @@ const EditEntryDialog = memo(function EditEntryDialog({
       setSpaceId(
         spaces.some((s) => s.id === entry.spaceId) ? entry.spaceId : (spaces[0]?.id ?? entry.spaceId),
       );
+      setAdvancedOpen(false);
+      setKind(entry.kind);
+      setAlgorithm(entry.algorithm);
+      setDigits(entry.digits);
+      setPeriod(String(entry.period));
+      setCounter(String(entry.counter ?? 0));
+      setTags(entry.tags.join(', '));
       setError(null);
     }
   }, [entry, spaces]);
@@ -431,10 +630,16 @@ const EditEntryDialog = memo(function EditEntryDialog({
           ...entry,
           issuer: issuer.trim() || entry.issuer,
           accountName: accountName.trim() || entry.accountName,
+          kind,
+          algorithm,
+          digits: kind === 'steam' ? 5 : digits,
+          period: parsePeriodInput(period),
+          ...(kind === 'hotp' ? { counter: parseCounterInput(counter) } : { counter: undefined }),
           allowedDomains: domains
             .split(/[,\s]+/)
             .map((d) => d.trim().toLowerCase())
             .filter(Boolean),
+          tags: parseTagsInput(tags),
           spaceId: validSpaceId,
         },
       });
@@ -545,6 +750,24 @@ const EditEntryDialog = memo(function EditEntryDialog({
               </label>
             </div>
 
+            <EntryAdvancedFields
+              open={advancedOpen}
+              onToggle={() => setAdvancedOpen((v) => !v)}
+              kind={kind}
+              onKindChange={setKind}
+              algorithm={algorithm}
+              onAlgorithmChange={setAlgorithm}
+              digits={digits}
+              onDigitsChange={setDigits}
+              period={period}
+              onPeriodChange={setPeriod}
+              counter={counter}
+              onCounterChange={setCounter}
+              tags={tags}
+              onTagsChange={setTags}
+              t={t}
+            />
+
             {error && (
               <p
                 style={{
@@ -557,6 +780,24 @@ const EditEntryDialog = memo(function EditEntryDialog({
                 {error}
               </p>
             )}
+
+            <EntryAdvancedFields
+              open={advancedOpen}
+              onToggle={() => setAdvancedOpen((v) => !v)}
+              kind={kind}
+              onKindChange={setKind}
+              algorithm={algorithm}
+              onAlgorithmChange={setAlgorithm}
+              digits={digits}
+              onDigitsChange={setDigits}
+              period={period}
+              onPeriodChange={setPeriod}
+              counter={counter}
+              onCounterChange={setCounter}
+              tags={tags}
+              onTagsChange={setTags}
+              t={t}
+            />
 
             <button
               type="submit"
@@ -713,6 +954,7 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const [hotpBusyId, setHotpBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const copiedTimerRef = useRef<number | undefined>(undefined);
@@ -794,7 +1036,7 @@ export default function App() {
 
   useEffect(() => {
     if (!snapshot || autoScannedRef.current) return;
-    if (!activeTabUrl.startsWith('https://') && !activeTabUrl.startsWith('http://localhost')) return;
+    if (!extractOrigin(activeTabUrl)) return;
     autoScannedRef.current = true;
     void sendExtensionMessage({ type: 'TRIGGER_ACTIVE_TAB_SCAN' }).catch(() => undefined);
   }, [snapshot, activeTabUrl]);
@@ -919,6 +1161,44 @@ export default function App() {
     [copyCodeSafely],
   );
 
+  const handleAutofillEntry = useCallback(
+    async (entry: OtpEntry) => {
+      try {
+        setActionError(null);
+        setActionNotice(null);
+        const res = await sendExtensionMessage<{ filled: boolean; code: string }>({
+          type: 'AUTOFILL_ACTIVE_TAB_ENTRY',
+          entryId: entry.id,
+        });
+        if (entry.kind === 'hotp') {
+          await refreshState();
+        }
+        if (res.filled) {
+          window.close();
+          return;
+        }
+        await navigator.clipboard.writeText(res.code);
+        setCopiedId(entry.id);
+        setActionNotice(tRef.current.popup.autofillFallbackCopied);
+        if (copiedTimerRef.current !== undefined) window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = window.setTimeout(() => {
+          copiedTimerRef.current = undefined;
+          setCopiedId((cur) => (cur === entry.id ? null : cur));
+        }, 1600);
+      } catch (err) {
+        setActionError(translateError(tRef.current, err));
+      }
+    },
+    [refreshState],
+  );
+
+  const handleTriggerAutofill = useCallback(
+    (entry: OtpEntry) => {
+      void handleAutofillEntry(entry);
+    },
+    [handleAutofillEntry],
+  );
+
   useEffect(() => {
     if (!snapshot || addOpen || qrEntry || editEntry || deleteEntry) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -944,7 +1224,11 @@ export default function App() {
         const entry = activeEntries[selectedIndex];
         if (entry) {
           e.preventDefault();
-          void copyCodeSafely(entry);
+          if (e.shiftKey && matchedIds.has(entry.id)) {
+            void handleAutofillEntry(entry);
+          } else {
+            void copyCodeSafely(entry);
+          }
         }
       } else if ((e.key === 'q' || e.key === 'Q') && activeEl === document.body) {
         const entry = activeEntries[selectedIndex];
@@ -965,7 +1249,9 @@ export default function App() {
     activeEntries,
     selectedIndex,
     search,
+    matchedIds,
     copyCodeSafely,
+    handleAutofillEntry,
   ]);
 
   const failAuth = (message: string) => {
@@ -1069,8 +1355,15 @@ export default function App() {
     setAuthError(null);
     setBusy(true);
     try {
-      await sendExtensionMessage({ type: 'UNLOCK_VAULT_PASSWORD', password });
+      const res = await sendExtensionMessage<{ ok: boolean; resumedPendingTab?: boolean }>({
+        type: 'UNLOCK_VAULT_PASSWORD',
+        password,
+      });
       setPassword('');
+      if (res?.resumedPendingTab) {
+        window.close();
+        return;
+      }
       await refreshState();
     } catch {
       failAuth(t.auth.wrongPassword);
@@ -1160,6 +1453,7 @@ export default function App() {
   const handleLockVault = useCallback(async () => {
     try {
       setActionError(null);
+      clearTotpKeyCache();
       await sendExtensionMessage({ type: 'LOCK_VAULT' });
       await refreshState();
     } catch (err) {
@@ -1172,6 +1466,14 @@ export default function App() {
     [snapshot],
   );
 
+  const spaceCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of unlockedEntries) {
+      counts.set(entry.spaceId, (counts.get(entry.spaceId) ?? 0) + 1);
+    }
+    return counts;
+  }, [unlockedEntries]);
+
   const spacesById = useMemo(
     () => new Map(activeSpaces.map((s) => [s.id, s])),
     [activeSpaces],
@@ -1182,8 +1484,47 @@ export default function App() {
     [activeTabUrl],
   );
 
+  const activeTabOrigin = useMemo(
+    () => (activeTabUrl ? extractOrigin(activeTabUrl) : null),
+    [activeTabUrl],
+  );
+
+  const canEnableActiveOrigin = Boolean(activeTabOrigin && activeTabOrigin.startsWith('https://'));
+  const isActiveOriginApproved = Boolean(
+    settings?.autoDetectAllSites ||
+      (activeTabOrigin && settings?.approvedOrigins.includes(activeTabOrigin)),
+  );
+
+  const handleEnableCurrentSiteAutoDetect = async () => {
+    if (!activeTabOrigin || !canEnableActiveOrigin) return;
+    try {
+      setActionError(null);
+      setActionNotice(null);
+      const granted = await chrome.permissions.request({
+        origins: [`${activeTabOrigin}/*`],
+      });
+      if (!granted) return;
+      await sendExtensionMessage({
+        type: 'REGISTER_ORIGIN_SCRIPT',
+        origin: activeTabOrigin,
+      });
+      await sendExtensionMessage({ type: 'TRIGGER_ACTIVE_TAB_SCAN' }).catch(() => undefined);
+      await refreshState();
+    } catch (err) {
+      setActionError(translateError(t, err));
+    }
+  };
+
   const openOptions = () => {
     void chrome.runtime.openOptionsPage();
+  };
+
+  const openPasskeyUnlock = () => {
+    if (typeof chrome !== 'undefined' && chrome.tabs?.create && chrome.runtime?.getURL) {
+      void chrome.tabs.create({ url: chrome.runtime.getURL('options.html?unlock=passkey') });
+      return;
+    }
+    openOptions();
   };
 
   const openImportOptions = () => {
@@ -1514,7 +1855,7 @@ export default function App() {
                   <div className="border-t border-[var(--zl-border)]" />
                   <button
                     type="button"
-                    onClick={openOptions}
+                    onClick={openPasskeyUnlock}
                     className="flex w-full items-center justify-center gap-2 rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-3 py-2 text-xs font-medium text-[var(--zl-text)] transition hover:bg-[var(--zl-surface-hover)] active:scale-[0.985]"
                   >
                     <Fingerprint className="h-4 w-4 text-[var(--zl-accent)]" strokeWidth={1.5} />
@@ -1571,12 +1912,30 @@ export default function App() {
               )}
             </div>
             {activeTabDomain && (
-              <p
-                className="truncate text-[10px] text-[var(--zl-text-muted)]"
-                title={activeTabDomain}
-              >
-                {activeTabDomain}
-              </p>
+              <div className="flex min-w-0 items-center gap-1.5">
+                {isActiveOriginApproved && (
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: 'var(--zl-success)' }}
+                    title={t.popup.autoDetectActive}
+                  />
+                )}
+                <p
+                  className="truncate text-[10px] text-[var(--zl-text-muted)]"
+                  title={isActiveOriginApproved ? t.popup.autoDetectActive : activeTabDomain}
+                >
+                  {activeTabDomain}
+                </p>
+                {canEnableActiveOrigin && !isActiveOriginApproved && (
+                  <button
+                    type="button"
+                    onClick={() => void handleEnableCurrentSiteAutoDetect()}
+                    className="shrink-0 whitespace-nowrap rounded-[4px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-1.5 py-0 text-[9px] font-medium text-[var(--zl-accent)] transition hover:bg-[var(--zl-surface-hover)] active:scale-95"
+                  >
+                    + {t.popup.enableAutoDetectShort}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -1651,6 +2010,27 @@ export default function App() {
         </div>
       )}
 
+      {actionNotice && (
+        <div
+          style={{
+            backgroundColor: 'var(--zl-warning-bg)',
+            borderColor: 'var(--zl-warning-border)',
+            color: 'var(--zl-warning)',
+          }}
+          className="mx-3.5 mt-2 flex items-center justify-between gap-2 rounded-[8px] border px-2.5 py-1.5 text-[11px]"
+        >
+          <span className="truncate">{actionNotice}</span>
+          <button
+            type="button"
+            onClick={() => setActionNotice(null)}
+            aria-label={t.common.close}
+            className="shrink-0 rounded-[4px] p-0.5 hover:bg-black/10"
+          >
+            <X className="h-3 w-3" strokeWidth={1.5} />
+          </button>
+        </div>
+      )}
+
       {/* Space pills & Search */}
       <div className="flex flex-col gap-2 border-b border-[var(--zl-border)] px-3.5 py-2.5">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -1667,7 +2047,7 @@ export default function App() {
                 : 'border-[var(--zl-border)] bg-[var(--zl-surface)] text-[var(--zl-text-muted)] hover:bg-[var(--zl-surface-hover)] hover:text-[var(--zl-text)]'
             }`}
           >
-            {t.common.all}
+            {t.common.all} ({unlockedEntries.length})
           </button>
           {activeSpaces.map((sp) => (
             <button
@@ -1690,7 +2070,8 @@ export default function App() {
                   backgroundColor: selectedSpaceId === sp.id ? '#ffffff' : sp.colorTag,
                 }}
               />
-              {sp.label}
+              <span>{sp.label}</span>
+              <span className="zl-tabular opacity-75">{spaceCounts.get(sp.id) ?? 0}</span>
             </button>
           ))}
         </div>
@@ -1773,6 +2154,7 @@ export default function App() {
                 t={t}
                 onSelectIndex={handleSelectIndexFromMouse}
                 onCopy={handleCopyEntry}
+                onAutofill={handleTriggerAutofill}
                 onToggleFavorite={handleToggleFavorite}
                 onEdit={setEditEntry}
                 onDelete={setDeleteEntry}

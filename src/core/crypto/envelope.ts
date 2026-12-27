@@ -9,56 +9,35 @@ import {
   randomBytes,
   utf8ToBytes,
   wipeBytes,
+  withWipedBufferSource,
 } from './bytes';
 import {
   type Argon2idParams,
   KDF_PROFILES,
   deriveArgon2id,
   deriveWebAuthnKek,
+  isValidArgon2Params,
 } from './kdf';
 
-const MAX_ARGON2_MEMORY_KIB = 1_048_576; // 1 GiB upper bound against DoS slots
-const MAX_ARGON2_TIME = 64;
-const MAX_ARGON2_PARALLELISM = 16;
-
-function isValidArgon2Params(params: Argon2idParams): boolean {
-  return (
-    Boolean(params) &&
-    Number.isInteger(params.p) &&
-    params.p >= 1 &&
-    params.p <= MAX_ARGON2_PARALLELISM &&
-    Number.isInteger(params.t) &&
-    params.t >= 1 &&
-    params.t <= MAX_ARGON2_TIME &&
-    Number.isInteger(params.m) &&
-    params.m >= 8 * params.p &&
-    params.m <= MAX_ARGON2_MEMORY_KIB
+export function isValidEncryptedVaultEnvelopeV2(raw: unknown): raw is EncryptedVaultEnvelope {
+  if (!raw || typeof raw !== 'object') return false;
+  const candidate = raw as Partial<EncryptedVaultEnvelope>;
+  return Boolean(
+    candidate.version === 2 &&
+      Array.isArray(candidate.slots) &&
+      candidate.slots.length > 0 &&
+      typeof candidate.payloadNonceHex === 'string' &&
+      /^[0-9a-f]{24}$/i.test(candidate.payloadNonceHex) &&
+      typeof candidate.ciphertextBase64 === 'string' &&
+      candidate.ciphertextBase64.length > 0 &&
+      typeof candidate.updatedAt === 'number' &&
+      Number.isFinite(candidate.updatedAt),
   );
 }
 
 function assertValidDek(dek: Uint8Array): void {
   if (!(dek instanceof Uint8Array) || dek.byteLength !== 32) {
     throw new Error('DEK must be 256 bits (32 bytes)');
-  }
-}
-
-async function withWipedBufferSource<T>(
-  bytes: Uint8Array,
-  fn: (buf: Uint8Array<ArrayBuffer>) => Promise<T>,
-): Promise<T> {
-  if (
-    bytes.buffer instanceof ArrayBuffer &&
-    bytes.byteOffset === 0 &&
-    bytes.byteLength === bytes.buffer.byteLength
-  ) {
-    return fn(bytes as Uint8Array<ArrayBuffer>);
-  }
-  const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
-  copy.set(bytes);
-  try {
-    return await fn(copy);
-  } finally {
-    wipeBytes(copy);
   }
 }
 

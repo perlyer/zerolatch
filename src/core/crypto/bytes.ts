@@ -77,15 +77,6 @@ export function base64UrlToBytes(b64u: string): Uint8Array<ArrayBuffer> {
   return base64ToBytes(padded + '='.repeat(padLen));
 }
 
-export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
-  }
-  return diff === 0;
-}
-
 export function concatBytes(...arrays: Uint8Array[]): Uint8Array<ArrayBuffer> {
   let total = 0;
   for (const arr of arrays) total += arr.byteLength;
@@ -100,4 +91,29 @@ export function concatBytes(...arrays: Uint8Array[]): Uint8Array<ArrayBuffer> {
 
 export function wipeBytes(bytes: Uint8Array): void {
   bytes.fill(0);
+}
+
+export function cloneBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
+  copy.set(bytes);
+  return copy;
+}
+
+export async function withWipedBufferSource<T>(
+  bytes: Uint8Array,
+  fn: (buf: Uint8Array<ArrayBuffer>) => Promise<T>,
+): Promise<T> {
+  if (
+    bytes.buffer instanceof ArrayBuffer &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength
+  ) {
+    return fn(bytes as Uint8Array<ArrayBuffer>);
+  }
+  const copy = cloneBytes(bytes);
+  try {
+    return await fn(copy);
+  } finally {
+    wipeBytes(copy);
+  }
 }

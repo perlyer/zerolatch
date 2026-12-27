@@ -6,11 +6,11 @@ ZeroLatch enforces the following verifiable invariants in source code and CI (`s
 
 1. **Zero-Backend & Zero Telemetry**: Zero developer-controlled servers, analytics, remote fonts, or external favicon lookups.
 2. **No Plaintext Secrets on Disk**: `chrome.storage.local` stores only `EncryptedVaultEnvelope` v2 (`AES-256-GCM`, 128-bit auth tag, fresh 96-bit CSPRNG nonce on every save). Storage access level is locked to `TRUSTED_CONTEXTS`.
-3. **RAM-Only Key Lifecycle**: The decrypted Data Encryption Key (`DEK`) resides strictly in `chrome.storage.session` and is wiped on auto-lock (`chrome.alarms`), OS screen lock (`chrome.idle`), or manual lock.
+3. **RAM-Only Key Lifecycle (Default)**: By default, the decrypted Data Encryption Key (`DEK`) resides strictly in `chrome.storage.session` and is wiped on auto-lock (`chrome.alarms`, default 60 min with configurable presets including "Until browser closes"), optional OS screen lock (`chrome.idle`, off by default), or manual lock. If the user explicitly opts in to **Stay unlocked across browser restarts** (off by default), the unwrapped `DEK` is persisted in `chrome.storage.local` (`TRUSTED_CONTEXTS`) until manual lock and is clearly flagged in the Security Audit tab.
 4. **Domain-Scoped One-Way Dispensing**: Content scripts never receive `secretBase32` or the vault index. The Background Service Worker verifies `sender.tab.url` (`origin` + `eTLD+1` via `tldts`), blocks cross-origin iframes, and dispenses only 5–8 digit OTP codes.
 5. **Closed ShadowRoot Isolation**: Inline autofill and QR enrollment UI mount inside `attachShadow({ mode: 'closed' })` with event isolation. The master password is never entered inside host web page DOM.
 6. **Strict CSP**: `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; style-src 'self' 'unsafe-inline'; connect-src https://www.googleapis.com https://oauth2.googleapis.com`.
-7. **Zero-Scare Permissions**: Base install requests only `["storage", "alarms", "idle", "activeTab", "scripting"]`. Host permissions (`https://*/*`), `identity`, and `nativeMessaging` are strictly optional and user-initiated.
+7. **Zero-Scare Permissions**: Base install requests only `["storage", "alarms", "idle", "activeTab", "scripting"]`. Host permissions (`https://*/*`) and `identity` are strictly optional and user-initiated.
 
 ## Cryptographic Specification
 

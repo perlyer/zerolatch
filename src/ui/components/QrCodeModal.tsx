@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { Eye, EyeOff, Smartphone, X } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, Smartphone, X } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { renderSVG } from 'uqr';
 import { BRAND } from '../../config/brand';
@@ -23,7 +23,9 @@ export const QrCodeModal = memo(function QrCodeModal({
   const t = propT ?? fallbackT;
 
   const [revealed, setRevealed] = useState(false);
+  const [uriCopied, setUriCopied] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(Math.round(BRAND.qrAutoHideMs / 1000));
+  const copyTimerRef = useRef<number | undefined>(undefined);
 
   // Keep latest onClose in a ref so parent re-renders never reset the modal timer
   const onCloseRef = useRef(onClose);
@@ -36,6 +38,7 @@ export const QrCodeModal = memo(function QrCodeModal({
     const totalSeconds = Math.round(BRAND.qrAutoHideMs / 1000);
     let remaining = totalSeconds;
     setRevealed(false);
+    setUriCopied(false);
     setSecondsLeft(totalSeconds);
 
     const interval = window.setInterval(() => {
@@ -49,20 +52,42 @@ export const QrCodeModal = memo(function QrCodeModal({
       setSecondsLeft(remaining);
     }, 1000);
 
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearInterval(interval);
+      if (copyTimerRef.current !== undefined) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = undefined;
+      }
+    };
   }, [entryId]);
 
+  const otpUri = useMemo(() => (entry ? serializeOtpAuthUri(entry) : ''), [entry]);
+
   const svgMarkup = useMemo(() => {
-    if (!entry) return '';
-    const uri = serializeOtpAuthUri(entry);
-    return renderSVG(uri, {
+    if (!otpUri) return '';
+    return renderSVG(otpUri, {
       ecc: 'M',
       border: 2,
       pixelSize: 6,
       whiteColor: '#ffffff',
       blackColor: '#090A0D',
     });
-  }, [entry]);
+  }, [otpUri]);
+
+  const handleCopyUri = async () => {
+    if (!otpUri) return;
+    try {
+      await navigator.clipboard.writeText(otpUri);
+      setUriCopied(true);
+      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = undefined;
+        setUriCopied(false);
+      }, 1500);
+    } catch {
+      // Clipboard write may fail if document loses focus
+    }
+  };
 
   return (
     <Dialog.Root open={Boolean(entry)} onOpenChange={(open) => !open && onCloseRef.current()}>
@@ -112,20 +137,40 @@ export const QrCodeModal = memo(function QrCodeModal({
               )}
             </div>
 
-            <div className="mt-3 flex w-full items-center justify-between text-xs text-[var(--zl-text-muted)]">
-              <button
-                type="button"
-                onClick={() => setRevealed((v) => !v)}
-                className="inline-flex items-center gap-1 font-medium text-[var(--zl-text)] hover:text-[var(--zl-accent)]"
-              >
-                {revealed ? (
-                  <EyeOff className="h-3.5 w-3.5" strokeWidth={1.5} />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <div className="mt-3 flex w-full items-center justify-between gap-2 text-xs text-[var(--zl-text-muted)]">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setRevealed((v) => !v)}
+                  className="inline-flex items-center gap-1 font-medium text-[var(--zl-text)] hover:text-[var(--zl-accent)]"
+                >
+                  {revealed ? (
+                    <EyeOff className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  )}
+                  {revealed ? t.qrModal.hide : t.qrModal.show}
+                </button>
+                {revealed && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyUri()}
+                    className="inline-flex items-center gap-1 font-medium text-[var(--zl-text-muted)] hover:text-[var(--zl-accent)]"
+                  >
+                    {uriCopied ? (
+                      <Check
+                        className="zl-pop h-3.5 w-3.5"
+                        style={{ color: 'var(--zl-success)' }}
+                        strokeWidth={1.75}
+                      />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    )}
+                    {uriCopied ? t.common.copied : t.qrModal.copyUri}
+                  </button>
                 )}
-                {revealed ? t.qrModal.hide : t.qrModal.show}
-              </button>
-              <span className="zl-tabular">
+              </div>
+              <span className="zl-tabular shrink-0">
                 {t.qrModal.autoHide}: {secondsLeft}
                 {t.qrModal.secondsSuffix}
               </span>

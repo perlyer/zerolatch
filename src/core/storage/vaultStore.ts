@@ -10,7 +10,8 @@ import type {
 
 export const DEFAULT_SETTINGS: ZeroLatchSettings = {
   autoLockMinutes: BRAND.defaultAutoLockMinutes,
-  lockOnOsIdle: true,
+  lockOnOsIdle: false,
+  keepUnlockedAcrossRestarts: false,
   clipboardClearSeconds: 30,
   kdfProfile: 'standard',
   theme: 'system',
@@ -18,7 +19,7 @@ export const DEFAULT_SETTINGS: ZeroLatchSettings = {
   privacyBlur: false,
   googleOAuthClientId: '',
   approvedOrigins: [],
-  keepassxcEnabled: false,
+  autoDetectAllSites: false,
 };
 
 const GOOGLE_TOKENS_KEY = `${BRAND.storagePrefix}google_tokens_v1`;
@@ -50,11 +51,17 @@ export async function saveEncryptedVault(envelope: EncryptedVaultEnvelope): Prom
 
 export async function loadSettings(): Promise<ZeroLatchSettings> {
   const res = await chrome.storage.local.get(BRAND.settingsKey);
-  const stored = res[BRAND.settingsKey] as Partial<ZeroLatchSettings> | undefined;
+  const raw = res[BRAND.settingsKey] as Record<string, unknown> | undefined;
+  const {
+    keepassxcEnabled: _ke,
+    keepassxcDatabaseHash: _kh,
+    keepassxcKeyPair: _kp,
+    ...stored
+  } = raw ?? {};
   return {
     ...DEFAULT_SETTINGS,
-    ...stored,
-    approvedOrigins: Array.isArray(stored?.approvedOrigins) ? stored.approvedOrigins : [],
+    ...(stored as Partial<ZeroLatchSettings>),
+    approvedOrigins: Array.isArray(stored.approvedOrigins) ? stored.approvedOrigins : [],
   };
 }
 
@@ -107,14 +114,39 @@ export async function setSessionDek(dek: Uint8Array): Promise<void> {
   });
 }
 
+export async function getPersistedDek(): Promise<Uint8Array<ArrayBuffer> | null> {
+  const res = await chrome.storage.local.get(BRAND.persistedSessionDekKey);
+  const hex = res[BRAND.persistedSessionDekKey];
+  if (typeof hex !== 'string' || hex.length === 0) return null;
+  try {
+    const dek = hexToBytes(hex);
+    return dek.byteLength === 32 ? dek : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setPersistedDek(dek: Uint8Array): Promise<void> {
+  await chrome.storage.local.set({
+    [BRAND.persistedSessionDekKey]: bytesToHex(dek),
+  });
+}
+
+export async function clearPersistedDek(): Promise<void> {
+  await chrome.storage.local.remove(BRAND.persistedSessionDekKey);
+}
+
 export async function clearSessionVault(): Promise<void> {
-  await chrome.storage.session.remove([
-    BRAND.sessionDekKey,
-    BRAND.sessionLastActiveKey,
-    BRAND.sessionLoginHintsKey,
-    BRAND.sessionHmacKey,
-    GOOGLE_TOKENS_KEY,
-    PENDING_UNLOCK_KEY,
+  await Promise.all([
+    chrome.storage.session.remove([
+      BRAND.sessionDekKey,
+      BRAND.sessionLastActiveKey,
+      BRAND.sessionLoginHintsKey,
+      BRAND.sessionHmacKey,
+      GOOGLE_TOKENS_KEY,
+      PENDING_UNLOCK_KEY,
+    ]),
+    clearPersistedDek(),
   ]);
 }
 

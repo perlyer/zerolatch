@@ -1,4 +1,4 @@
-import { CheckCircle2, Lock, Network, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Lock, Network, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { translateError } from '../../../src/core/i18n';
 import type { VaultSnapshotResponse } from '../../../src/core/messaging/protocol';
@@ -60,6 +60,7 @@ export function TransparencyTab({ snapshot }: { snapshot: VaultSnapshotResponse 
   };
 
   const activeCount = snapshot.payload.entries.filter((e) => !e.deletedAt).length;
+  const persistedUnlock = Boolean(snapshot.settings.keepUnlockedAcrossRestarts);
 
   return (
     <div className="flex flex-col gap-4">
@@ -86,21 +87,39 @@ export function TransparencyTab({ snapshot }: { snapshot: VaultSnapshotResponse 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-[12px] border border-[var(--zl-border)] bg-[var(--zl-surface)] p-4">
           <div className="flex items-center justify-between">
-            <Lock className="h-4 w-4 text-[var(--zl-success)]" strokeWidth={1.5} />
+            {persistedUnlock ? (
+              <AlertTriangle
+                className="h-4 w-4"
+                style={{ color: 'var(--zl-warning)' }}
+                strokeWidth={1.5}
+              />
+            ) : (
+              <Lock className="h-4 w-4 text-[var(--zl-success)]" strokeWidth={1.5} />
+            )}
             <span
-              style={{
-                backgroundColor: 'var(--zl-success-bg)',
-                borderColor: 'var(--zl-success-border)',
-                color: 'var(--zl-success)',
-              }}
+              style={
+                persistedUnlock
+                  ? {
+                      backgroundColor: 'var(--zl-warning-bg)',
+                      borderColor: 'var(--zl-warning-border)',
+                      color: 'var(--zl-warning)',
+                    }
+                  : {
+                      backgroundColor: 'var(--zl-success-bg)',
+                      borderColor: 'var(--zl-success-border)',
+                      color: 'var(--zl-success)',
+                    }
+              }
               className="rounded-[6px] border px-2 py-0.5 text-[10px] font-medium"
             >
-              {t.options.ramOnlyBadge}
+              {persistedUnlock ? t.options.persistedUnlockBadge : t.options.ramOnlyBadge}
             </span>
           </div>
-          <div className="mt-2.5 text-xs font-semibold">{t.options.ramKeyTitle}</div>
+          <div className="mt-2.5 text-xs font-semibold">
+            {persistedUnlock ? t.options.persistedUnlockTitle : t.options.ramKeyTitle}
+          </div>
           <div className="mt-0.5 text-[11px] text-[var(--zl-text-muted)]">
-            {t.options.ramKeySub}
+            {persistedUnlock ? t.options.persistedUnlockSub : t.options.ramKeySub}
           </div>
         </div>
 
@@ -150,7 +169,7 @@ export function TransparencyTab({ snapshot }: { snapshot: VaultSnapshotResponse 
           className="zl-tabular rounded-[12px] border px-4 py-3 text-xs font-medium"
         >
           {integrityResult.valid
-            ? `${t.options.integrityOk} · ${integrityResult.entryCount} ${t.options.keysWord} · ${integrityResult.slotCount} ${t.common.slots} · ${integrityResult.payloadBytes} B`
+            ? `${t.options.integrityOk} · ${t.options.auditSummaryKeys}: ${integrityResult.entryCount} · ${t.options.auditSummarySlots}: ${integrityResult.slotCount} · ${integrityResult.payloadBytes} B`
             : integrityResult.error || t.common.error}
         </div>
       )}

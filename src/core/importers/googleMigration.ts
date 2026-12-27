@@ -293,7 +293,6 @@ export class GoogleMigrationBatchAssembler {
     scannedCount: number;
     batchSize: number;
     isComplete: boolean;
-    progressLabel: string;
   } {
     const packet = parseGoogleMigrationUri(rawUri);
     if (this.activeBatchId !== null && this.activeBatchId !== packet.batchId) {
@@ -313,7 +312,6 @@ export class GoogleMigrationBatchAssembler {
       scannedCount,
       batchSize: this.expectedBatchSize,
       isComplete,
-      progressLabel: `Отсканировано ${scannedCount} из ${this.expectedBatchSize} QR-кодов`,
     };
   }
 

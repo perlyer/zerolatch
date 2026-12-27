@@ -1,4 +1,4 @@
-import { Fingerprint, KeyRound, Shield, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Fingerprint, KeyRound, Shield, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { bytesToHex } from '../../../src/core/crypto/bytes';
 import {
@@ -17,9 +17,9 @@ import { CollapsibleDrawer } from '../../../src/ui/components/CollapsibleDrawer'
 import { InfoTooltip } from '../../../src/ui/components/InfoTooltip';
 import { Select } from '../../../src/ui/components/Select';
 import { useToast } from '../../../src/ui/components/Toast';
+import { evaluatePasswordStrength } from '../../../src/ui/passwordStrength';
 import { useI18n } from '../../../src/ui/useI18n';
 import { ApprovedSitesTab } from './ApprovedSitesTab';
-import { KeePassXcTab } from './KeePassXcTab';
 
 function clampInt(raw: string, min: number, max: number, fallback: number): number {
   const parsed = Number.parseInt(raw, 10);
@@ -46,27 +46,35 @@ export function SecurityTab({
     String(snapshot.settings.autoLockMinutes),
   );
   const [lockOnOsIdle, setLockOnOsIdle] = useState(snapshot.settings.lockOnOsIdle);
+  const [keepUnlockedAcrossRestarts, setKeepUnlockedAcrossRestarts] = useState(
+    Boolean(snapshot.settings.keepUnlockedAcrossRestarts),
+  );
   const [clipboardClearSecondsInput, setClipboardClearSecondsInput] = useState(
     String(snapshot.settings.clipboardClearSeconds),
   );
+  const [generalDirty, setGeneralDirty] = useState(false);
   const [theme, setTheme] = useState<ThemePreference>(snapshot.settings.theme);
   const [language, setLanguage] = useState<LanguagePreference>(snapshot.settings.language);
   const [kdfProfile, setKdfProfile] = useState<KdfProfileName>(snapshot.settings.kdfProfile);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [approvedSitesOpen, setApprovedSitesOpen] = useState(
     initialApprovedSitesOpen || Boolean(pendingApproveOrigin),
   );
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    setAutoLockMinutesInput(String(snapshot.settings.autoLockMinutes));
-    setLockOnOsIdle(snapshot.settings.lockOnOsIdle);
-    setClipboardClearSecondsInput(String(snapshot.settings.clipboardClearSeconds));
+    if (!generalDirty) {
+      setAutoLockMinutesInput(String(snapshot.settings.autoLockMinutes));
+      setLockOnOsIdle(snapshot.settings.lockOnOsIdle);
+      setKeepUnlockedAcrossRestarts(Boolean(snapshot.settings.keepUnlockedAcrossRestarts));
+      setClipboardClearSecondsInput(String(snapshot.settings.clipboardClearSeconds));
+    }
     setTheme(snapshot.settings.theme);
     setLanguage(snapshot.settings.language);
     setKdfProfile(snapshot.settings.kdfProfile);
-  }, [snapshot.settings]);
+  }, [snapshot.settings, generalDirty]);
 
   useEffect(() => {
     if (initialApprovedSitesOpen || pendingApproveOrigin) {
@@ -76,10 +84,39 @@ export function SecurityTab({
 
   const prfSupported = isWebAuthnPrfSupported();
   const prfSlots = snapshot.slots.filter((s) => s.type === 'webauthn-prf');
+  const pwdStrength = evaluatePasswordStrength(newPassword);
+  const pwdStrengthColor =
+    pwdStrength === 3
+      ? 'var(--zl-success)'
+      : pwdStrength === 2
+        ? 'var(--zl-warning)'
+        : 'var(--zl-danger)';
+  const pwdStrengthText =
+    pwdStrength === 3
+      ? t.auth.strengthStrong
+      : pwdStrength === 2
+        ? t.auth.strengthFair
+        : t.auth.strengthWeak;
+
+  const updateAppearanceImmediately = async (
+    patch: Partial<{ theme: ThemePreference; language: LanguagePreference }>,
+  ) => {
+    if (patch.theme) setTheme(patch.theme);
+    if (patch.language) setLanguage(patch.language);
+    try {
+      await sendExtensionMessage({
+        type: 'UPDATE_SETTINGS',
+        patch,
+      });
+      await onRefresh();
+    } catch (err) {
+      pushToast('error', translateError(t, err));
+    }
+  };
 
   const saveGeneral = async () => {
     if (busy) return;
-    const autoLockMinutes = clampInt(autoLockMinutesInput, 1, 240, 15);
+    const autoLockMinutes = clampInt(autoLockMinutesInput, 0, 1440, 60);
     const clipboardClearSeconds = clampInt(clipboardClearSecondsInput, 0, 300, 30);
     setAutoLockMinutesInput(String(autoLockMinutes));
     setClipboardClearSecondsInput(String(clipboardClearSeconds));
@@ -91,11 +128,13 @@ export function SecurityTab({
         patch: {
           autoLockMinutes,
           lockOnOsIdle,
+          keepUnlockedAcrossRestarts,
           clipboardClearSeconds,
           theme,
           language,
         },
       });
+      setGeneralDirty(false);
       pushToast('success', t.common.save);
       await onRefresh();
     } catch (err) {
@@ -193,25 +232,38 @@ export function SecurityTab({
             <span className="text-[11px] font-medium text-[var(--zl-text-muted)]">
               {t.options.autoLockLabel}
             </span>
-            <input
-              type="number"
-              min={1}
-              max={240}
+            <Select
               value={autoLockMinutesInput}
-              onChange={(e) => setAutoLockMinutesInput(e.target.value)}
-              className="zl-tabular rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-3 py-2 text-xs focus:border-[var(--zl-accent)] focus:outline-none"
-            />
+              onChange={(e) => {
+                setGeneralDirty(true);
+                setAutoLockMinutesInput(e.target.value);
+              }}
+            >
+              <option value="5">{t.options.autoLock5m}</option>
+              <option value="15">{t.options.autoLock15m}</option>
+              <option value="60">{t.options.autoLock60m}</option>
+              <option value="240">{t.options.autoLock240m}</option>
+              <option value="480">{t.options.autoLock480m}</option>
+              <option value="0">{t.options.autoLockSession}</option>
+              {!['0', '5', '15', '60', '240', '480'].includes(autoLockMinutesInput) && (
+                <option value={autoLockMinutesInput}>{autoLockMinutesInput} min</option>
+              )}
+            </Select>
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-medium text-[var(--zl-text-muted)]">
-              {t.options.clipboardClearLabel}
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--zl-text-muted)]">
+              <span>{t.options.clipboardClearLabel}</span>
+              <InfoTooltip text={t.options.clipboardClearHint} label={t.options.clipboardClearLabel} />
             </span>
             <input
               type="number"
               min={0}
               max={300}
               value={clipboardClearSecondsInput}
-              onChange={(e) => setClipboardClearSecondsInput(e.target.value)}
+              onChange={(e) => {
+                setGeneralDirty(true);
+                setClipboardClearSecondsInput(e.target.value);
+              }}
               className="zl-tabular rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-3 py-2 text-xs focus:border-[var(--zl-accent)] focus:outline-none"
             />
           </label>
@@ -221,7 +273,9 @@ export function SecurityTab({
             </span>
             <Select
               value={theme}
-              onChange={(e) => setTheme(e.target.value as ThemePreference)}
+              onChange={(e) =>
+                void updateAppearanceImmediately({ theme: e.target.value as ThemePreference })
+              }
             >
               <option value="system">{t.options.themeSystem}</option>
               <option value="dark">{t.options.themeDark}</option>
@@ -234,7 +288,11 @@ export function SecurityTab({
             </span>
             <Select
               value={language}
-              onChange={(e) => setLanguage(e.target.value as LanguagePreference)}
+              onChange={(e) =>
+                void updateAppearanceImmediately({
+                  language: e.target.value as LanguagePreference,
+                })
+              }
             >
               {(Object.entries(LANGUAGE_LABELS) as Array<[LanguagePreference, string]>).map(
                 ([code, label]) => (
@@ -247,15 +305,31 @@ export function SecurityTab({
           </label>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <label className="inline-flex items-center gap-2 text-xs text-[var(--zl-text-muted)]">
-            <input
-              type="checkbox"
-              checked={lockOnOsIdle}
-              onChange={(e) => setLockOnOsIdle(e.target.checked)}
-            />
-            {t.options.lockOnOsIdle}
-          </label>
+        <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-col gap-2">
+            <label className="inline-flex items-center gap-2 text-xs text-[var(--zl-text-muted)]">
+              <input
+                type="checkbox"
+                checked={lockOnOsIdle}
+                onChange={(e) => {
+                  setGeneralDirty(true);
+                  setLockOnOsIdle(e.target.checked);
+                }}
+              />
+              {t.options.lockOnOsIdle}
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs text-[var(--zl-text-muted)]">
+              <input
+                type="checkbox"
+                checked={keepUnlockedAcrossRestarts}
+                onChange={(e) => {
+                  setGeneralDirty(true);
+                  setKeepUnlockedAcrossRestarts(e.target.checked);
+                }}
+              />
+              {t.options.keepUnlockedLabel}
+            </label>
+          </div>
 
           <button
             type="button"
@@ -266,6 +340,19 @@ export function SecurityTab({
             {busy ? t.common.saving : t.common.save}
           </button>
         </div>
+
+        {keepUnlockedAcrossRestarts && (
+          <p
+            style={{
+              backgroundColor: 'var(--zl-warning-bg)',
+              borderColor: 'var(--zl-warning-border)',
+              color: 'var(--zl-warning)',
+            }}
+            className="mt-3 rounded-[8px] border px-3 py-2 text-[11px] leading-relaxed"
+          >
+            {t.options.keepUnlockedWarning}
+          </p>
+        )}
       </section>
 
       {/* Passkey WebAuthn PRF */}
@@ -320,16 +407,30 @@ export function SecurityTab({
 
       <CollapsibleDrawer title={t.options.changePwdTitle} subtitle={t.options.changePwdSubtitle}>
         <form onSubmit={(e) => void handleChangePassword(e)} className="grid gap-2.5 sm:grid-cols-3">
+          <div className="relative">
+            <input
+              type={showNewPassword ? 'text' : 'password'}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder={t.options.newPasswordPlaceholder}
+              aria-label={t.options.newPasswordPlaceholder}
+              className="w-full rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] py-2 pr-9 pl-3 text-xs focus:border-[var(--zl-accent)] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShowNewPassword((v) => !v)}
+              aria-label={showNewPassword ? t.qrModal.hide : t.qrModal.show}
+              className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--zl-text-muted)] hover:text-[var(--zl-text)]"
+            >
+              {showNewPassword ? (
+                <EyeOff className="h-3.5 w-3.5" strokeWidth={1.5} />
+              ) : (
+                <Eye className="h-3.5 w-3.5" strokeWidth={1.5} />
+              )}
+            </button>
+          </div>
           <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder={t.options.newPasswordPlaceholder}
-            aria-label={t.options.newPasswordPlaceholder}
-            className="rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-3 py-2 text-xs focus:border-[var(--zl-accent)] focus:outline-none"
-          />
-          <input
-            type="password"
+            type={showNewPassword ? 'text' : 'password'}
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             placeholder={t.options.repeatPasswordPlaceholder}
@@ -344,6 +445,25 @@ export function SecurityTab({
             <option value="balanced">{t.options.kdfBalanced}</option>
             <option value="standard">{t.options.kdfStandard}</option>
           </Select>
+          {newPassword.length > 0 && (
+            <div className="flex items-center gap-2 sm:col-span-3">
+              <div className="grid flex-1 grid-cols-3 gap-1">
+                {[1, 2, 3].map((step) => (
+                  <div
+                    key={step}
+                    className="h-1 rounded-full transition-colors"
+                    style={{
+                      backgroundColor:
+                        pwdStrength >= step ? pwdStrengthColor : 'var(--zl-border)',
+                    }}
+                  />
+                ))}
+              </div>
+              <span style={{ color: pwdStrengthColor }} className="text-[10px] font-medium">
+                {pwdStrengthText}
+              </span>
+            </div>
+          )}
           <button
             type="submit"
             disabled={busy}
@@ -359,7 +479,11 @@ export function SecurityTab({
         open={approvedSitesOpen}
         onOpenChange={setApprovedSitesOpen}
         title={t.options.approvedSitesTitle}
-        subtitle={`${snapshot.settings.approvedOrigins.length}`}
+        subtitle={
+          snapshot.settings.autoDetectAllSites
+            ? 'HTTPS *'
+            : `${snapshot.settings.approvedOrigins.length}`
+        }
       >
         <ApprovedSitesTab
           snapshot={snapshot}
@@ -367,10 +491,6 @@ export function SecurityTab({
           pendingOrigin={pendingApproveOrigin}
           onPendingConsumed={onApproveOriginConsumed}
         />
-      </CollapsibleDrawer>
-
-      <CollapsibleDrawer title={t.options.keepassTitle} subtitle={t.options.keepassSubtitle}>
-        <KeePassXcTab snapshot={snapshot} onRefresh={onRefresh} />
       </CollapsibleDrawer>
     </div>
   );

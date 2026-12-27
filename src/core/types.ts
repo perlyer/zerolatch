@@ -80,6 +80,7 @@ export interface GoogleAccountTokenRecord {
 export interface ZeroLatchSettings {
   autoLockMinutes: number;
   lockOnOsIdle: boolean;
+  keepUnlockedAcrossRestarts: boolean;
   clipboardClearSeconds: number;
   kdfProfile: KdfProfileName;
   theme: ThemePreference;
@@ -87,13 +88,7 @@ export interface ZeroLatchSettings {
   privacyBlur: boolean;
   googleOAuthClientId: string;
   approvedOrigins: string[];
-  keepassxcEnabled?: boolean;
-  keepassxcDatabaseHash?: string;
-  keepassxcKeyPair?: {
-    id: string;
-    publicKeyBase64: string;
-    secretKeyBase64: string;
-  };
+  autoDetectAllSites: boolean;
 }
 
 export interface LoginHint {

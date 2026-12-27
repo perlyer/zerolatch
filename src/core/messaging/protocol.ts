@@ -81,10 +81,6 @@ export type ContentToBgMessage =
       type: 'CHECK_ORIGIN_APPROVAL';
     }
   | {
-      type: 'NOTIFY_ORIGIN_APPROVED';
-      origin?: string;
-    }
-  | {
       type: 'OPEN_APPROVE_ORIGIN_TAB';
     }
   | {
@@ -106,7 +102,6 @@ export type ExtensionToBgMessage =
   | { type: 'ADD_ENTRY'; draft: OtpEntryDraft; spaceId: string }
   | { type: 'UPDATE_ENTRY'; entry: OtpEntry }
   | { type: 'DELETE_ENTRY'; entryId: string }
-  | { type: 'IMPORT_ENTRIES'; entries: OtpEntry[]; spaces?: AccountSpace[] }
   | { type: 'IMPORT_DRAFTS'; drafts: OtpEntryDraft[]; targetSpaceId: string; enrichExisting: boolean }
   | { type: 'RESTORE_VAULT_ENVELOPE'; envelopeJson: string; password: string }
   | { type: 'UPSERT_SPACE'; space: AccountSpace }
@@ -128,19 +123,23 @@ export type ExtensionToBgMessage =
   | { type: 'CONNECT_GOOGLE_DRIVE_SPACE'; spaceId: string; remotePassword?: string }
   | { type: 'DISCONNECT_GOOGLE_DRIVE_SPACE'; spaceId: string }
   | { type: 'SYNC_NOW'; remotePassword?: string }
-  | { type: 'GET_SYNC_STATUS' }
   | { type: 'REGISTER_ORIGIN_SCRIPT'; origin: string }
+  | { type: 'REGISTER_ORIGIN_SCRIPTS_BULK'; origins: string[] }
   | { type: 'UNREGISTER_ORIGIN_SCRIPT'; origin: string }
-  | { type: 'KEEPASSXC_TEST_ASSOCIATE' }
-  | { type: 'KEEPASSXC_GET_TOTP_FOR_URL'; url: string }
-  | { type: 'TOUCH_ACTIVITY' }
+  | { type: 'SET_AUTO_DETECT_ALL_SITES'; enabled: boolean }
+  | { type: 'AUTOFILL_ACTIVE_TAB_ENTRY'; entryId: string }
   | { type: 'SYNC_ACTION_ICON'; dark: boolean };
 
 // --- Background -> Content script triggers ---
-export type BgToContentMessage = {
-  type: 'ZEROLATCH_SCAN_NOW';
-  mode: 'auto' | 'manual';
-};
+export type BgToContentMessage =
+  | {
+      type: 'ZEROLATCH_SCAN_NOW';
+      mode: 'auto' | 'manual';
+    }
+  | {
+      type: 'ZEROLATCH_FILL_CODE';
+      code: string;
+    };
 
 export interface VaultStatusResponse {
   initialized: boolean;

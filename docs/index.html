@@ -26,7 +26,7 @@
     "name": "ZeroLatch",
     "operatingSystem": "Chrome, Brave, Edge, Arc (Manifest V3)",
     "applicationCategory": "SecurityApplication",
-    "softwareVersion": "0.1.1",
+    "softwareVersion": "0.1.2",
     "license": "https://opensource.org/licenses/MIT",
     "url": "https://perlyer.github.io/zerolatch/",
     "downloadUrl": "https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe",
@@ -225,7 +225,7 @@
       <a class="brand" href="#top" aria-label="ZeroLatch home">
         <img src="./assets/logo.png" width="28" height="28" alt="ZeroLatch logo" />
         <span>ZeroLatch</span>
-        <span class="ver-pill">v0.1.1</span>
+        <span class="ver-pill">v0.1.2</span>
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="#tour" data-i18n="nav_tour">Tour</a>
@@ -260,7 +260,7 @@
         </p>
         <div class="hero-cta">
           <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe" rel="noopener" data-i18n="cta_cws">Add to Chrome (Web Store)</a>
-          <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch/releases/download/v0.1.1/zerolatch-chrome-mv3.zip" data-i18n="cta_zip">Reproducible ZIP (v0.1.1)</a>
+          <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch/releases/download/v0.1.2/zerolatch-chrome-mv3.zip" data-i18n="cta_zip">Reproducible ZIP (v0.1.2)</a>
           <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch" rel="noopener" data-i18n="cta_github">View on GitHub</a>
         </div>
 
@@ -341,7 +341,7 @@
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8Zm0 0L15.5 7.5"/></svg>
             </div>
             <h3 data-i18n="f2_t">RAM-Only DEK &amp; Passkey Unlock</h3>
-            <p data-i18n-html="f2_d">Unlock with master password or Passkey (<code>WebAuthn PRF</code> + <code>HKDF-SHA256</code>). Unlocked keys stay strictly in <code>chrome.storage.session</code> RAM and wipe on lock.</p>
+            <p data-i18n-html="f2_d">Unlock with master password or Passkey (<code>WebAuthn PRF</code> + <code>HKDF-SHA256</code>). Unlocked keys stay in <code>chrome.storage.session</code> RAM by default and wipe on lock (optional stay-unlocked mode is flagged in Security Audit).</p>
           </article>
 
           <article class="card">
@@ -425,7 +425,7 @@
     <section id="install">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-eyebrow" data-i18n="inst_eyebrow">Install &amp; Verify · v0.1.1</div>
+          <div class="sec-eyebrow" data-i18n="inst_eyebrow">Install &amp; Verify · v0.1.2</div>
           <h2 data-i18n="inst_title">Chrome, Brave, Edge &amp; Arc (Manifest V3)</h2>
           <p data-i18n="inst_sub">Install in one click from the Chrome Web Store or load the SLSA-attested reproducible ZIP.</p>
         </div>
@@ -441,12 +441,12 @@
           </div>
 
           <div class="inst-card">
-            <span class="inst-tag" data-i18n="zip_tag">Reproducible Build · v0.1.1</span>
+            <span class="inst-tag" data-i18n="zip_tag">Reproducible Build · v0.1.2</span>
             <h3 data-i18n="zip_t">GitHub Releases ZIP</h3>
             <p data-i18n="zip_d">Extract, enable Developer mode in chrome://extensions, click Load unpacked, and verify the SLSA signature.</p>
             <div class="inst-actions">
-              <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch/releases/download/v0.1.1/zerolatch-chrome-mv3.zip">zerolatch-chrome-mv3.zip</a>
-              <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch/releases/download/v0.1.1/SHA256SUMS">SHA256SUMS</a>
+              <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch/releases/download/v0.1.2/zerolatch-chrome-mv3.zip">zerolatch-chrome-mv3.zip</a>
+              <a class="btn btn-secondary" href="https://github.com/perlyer/zerolatch/releases/download/v0.1.2/SHA256SUMS">SHA256SUMS</a>
             </div>
           </div>
         </div>
@@ -480,7 +480,7 @@
           </details>
           <details>
             <summary data-i18n="q3">Why are there zero install-time host_permissions?</summary>
-            <p data-i18n="a3">ZeroLatch uses activeTab and explicit per-site permissions so it cannot read or inject scripts into websites in the background.</p>
+            <p data-i18n="a3">ZeroLatch uses activeTab and explicit permissions so it never reads websites in the background by default. Enable 1-click + Auto-detect per site, bulk-approve vault domains in Settings, or opt in to HTTPS-wide auto-detect.</p>
           </details>
           <details>
             <summary data-i18n="q4">Is cloud sync mandatory?</summary>
@@ -550,13 +550,13 @@
           hero_badge: "Chrome · Brave · Edge · Arc · Manifest V3 · Zero Backend",
           hero_title: "Zero-knowledge 2FA that never phones home.",
           hero_lead: "TOTP, HOTP & Steam Guard authenticator with isolated ShadowRoot autofill, Argon2id + AES-256-GCM encryption, Passkey WebAuthn PRF unlock, offline WASM QR scan, and SLSA reproducible builds.",
-          cta_cws: "Add to Chrome (Web Store)", cta_zip: "Reproducible ZIP (v0.1.1)", cta_github: "View on GitHub",
+          cta_cws: "Add to Chrome (Web Store)", cta_zip: "Reproducible ZIP (v0.1.2)", cta_github: "View on GitHub",
           stat_srv: "Backend servers & telemetry", stat_perm: "Install host_permissions", stat_enc: "+ AES-256-GCM Envelope v2", stat_slsa: "Reproducible ZIP build",
           tour_eyebrow: "Visual Tour", tour_title: "Built to stay out of your way until you need a code", tour_sub: "Dark & light themes, isolated profiles, encrypted Drive backup, and a live permission inspector.",
           tab_dark: "Popup & Autofill (Dark)", tab_light: "Popup & Autofill (Light)", tab_sync: "Spaces & E2EE Sync", tab_audit: "Live Security Audit",
           sec_eyebrow: "Security Architecture", sec_title: "Zero-trust by design in every browser frame", sec_sub: "No CDNs, no remote fonts, no persistent background access to websites you visit.",
           f1_t: "Argon2id + AES-256-GCM Vault", f1_d: 'Unique nonce per save with 256-bit DEK derived via <code>@noble/hashes</code> Argon2id. Ciphertext lives strictly inside <code>TRUSTED_CONTEXTS</code>.',
-          f2_t: "RAM-Only DEK & Passkey Unlock", f2_d: 'Unlock with master password or Passkey (<code>WebAuthn PRF</code> + <code>HKDF-SHA256</code>). Unlocked keys stay strictly in <code>chrome.storage.session</code> RAM and wipe on lock.',
+          f2_t: "RAM-Only DEK & Passkey Unlock", f2_d: 'Unlock with master password or Passkey (<code>WebAuthn PRF</code> + <code>HKDF-SHA256</code>). Unlocked keys stay in <code>chrome.storage.session</code> RAM by default and wipe on lock (optional stay-unlocked mode is flagged in Security Audit).',
           f3_t: "Closed ShadowRoot Autofill", f3_d: 'Handles single inputs and 4–8 box OTP grids with <code>e.isTrusted</code> gate, <code>frameId === 0</code> check, strict <code>eTLD+1</code> bounds, and Next-Window Guard when &lt; 2s remain.',
           f4_t: "Account-Aware Correlation", f4_d: 'Correlates first-step usernames using an ephemeral <code>HMAC-SHA256</code> session key so multi-account logins highlight the exact matching 2FA entry.',
           f5_t: "Offline WASM QR Enrollment", f5_d: 'Decodes <code>otpauth://</code> and Google migration QR batches locally via bundled <code>zxing_reader.wasm</code>, with blurred export SVGs that auto-hide after 30s.',
@@ -564,9 +564,9 @@
           mig_eyebrow: "Compatibility", mig_title: "Standard 2FA protocols & offline migration", mig_sub: "Switch from mobile or desktop authenticators in seconds without uploading secrets anywhere.",
           p_t: "Supported Protocols", p_tag: "RFC Compliant", p_note: "Includes period customization, next-window guard (< 2s remaining), and 1-click clipboard copy with auto-clear options.",
           m_t: "Offline Import & Backup", m_tag: "100% Local", m_note: "All plain and encrypted exports are decrypted directly inside your browser — zero server round-trips.",
-          inst_eyebrow: "Install & Verify · v0.1.1", inst_title: "Chrome, Brave, Edge & Arc (Manifest V3)", inst_sub: "Install in one click from the Chrome Web Store or load the SLSA-attested reproducible ZIP.",
+          inst_eyebrow: "Install & Verify · v0.1.2", inst_title: "Chrome, Brave, Edge & Arc (Manifest V3)", inst_sub: "Install in one click from the Chrome Web Store or load the SLSA-attested reproducible ZIP.",
           cws_tag: "Recommended · Live Listing", cws_t: "Chrome Web Store", cws_d: "Automatic updates for Chrome, Brave, Edge, and Arc with zero install-time host_permissions.",
-          zip_tag: "Reproducible Build · v0.1.1", zip_t: "GitHub Releases ZIP", zip_d: "Extract, enable Developer mode in chrome://extensions, click Load unpacked, and verify the SLSA signature.",
+          zip_tag: "Reproducible Build · v0.1.2", zip_t: "GitHub Releases ZIP", zip_d: "Extract, enable Developer mode in chrome://extensions, click Load unpacked, and verify the SLSA signature.",
           slsa_title: "Verify SLSA Provenance & SHA-256", copy_btn: "Copy", copied_btn: "Copied",
           faq_eyebrow: "FAQ", faq_title: "Frequently asked questions",
           q1: "Which 2FA apps can I migrate from?",
@@ -574,7 +574,7 @@
           q2: "Does it support 5-character Steam Guard codes and HOTP?",
           a2: "Yes — standard 6–8 digit TOTP, counter-based HOTP, and 5-character Steam Guard tokens are all supported.",
           q3: "Why are there zero install-time host_permissions?",
-          a3: "ZeroLatch uses activeTab and explicit per-site permissions so it cannot read or inject scripts into websites in the background.",
+          a3: "ZeroLatch uses activeTab and explicit permissions so it never reads websites in the background by default. Enable 1-click + Auto-detect per site, bulk-approve vault domains in Settings, or opt in to HTTPS-wide auto-detect.",
           q4: "Is cloud sync mandatory?",
           a4: "No. ZeroLatch is 100% local by default. Optional Google Drive appDataFolder sync runs exclusively under your own Google Cloud OAuth Client ID with end-to-end encryption.",
           footer_built: "Built by", footer_priv: "Privacy Policy", footer_threat: "Threat Model", footer_sec: "Security"
@@ -584,13 +584,13 @@
           hero_badge: "Chrome · Brave · Edge · Arc · Manifest V3 · Zero Backend",
           hero_title: "Zero-knowledge 2FA без серверов и телеметрии.",
           hero_lead: "Аутентификатор TOTP, HOTP и Steam Guard с изолированным автозаполнением в ShadowRoot, шифрованием Argon2id + AES-256-GCM, входом по Passkey, оффлайн WASM-сканером QR и воспроизводимой SLSA-сборкой.",
-          cta_cws: "Установить из Chrome Web Store", cta_zip: "Воспроизводимый ZIP (v0.1.1)", cta_github: "Открыть на GitHub",
+          cta_cws: "Установить из Chrome Web Store", cta_zip: "Воспроизводимый ZIP (v0.1.2)", cta_github: "Открыть на GitHub",
           stat_srv: "Серверов и телеметрии", stat_perm: "Фоновых host_permissions", stat_enc: "+ AES-256-GCM Envelope v2", stat_slsa: "Воспроизводимая сборка",
           tour_eyebrow: "Обзор интерфейса", tour_title: "Не мешает работе, пока не понадобится код", tour_sub: "Тёмная и светлая темы, изолированные пространства, E2EE-бэкап в Drive и инспектор разрешений.",
           tab_dark: "Попап и автозаполнение (тёмная)", tab_light: "Попап и автозаполнение (светлая)", tab_sync: "Пространства и E2EE-синк", tab_audit: "Аудит безопасности",
           sec_eyebrow: "Архитектура безопасности", sec_title: "Zero-Trust в каждой вкладке браузера", sec_sub: "Без CDN, удалённых шрифтов и постоянного фонового доступа к сайтам.",
           f1_t: "Хранилище Argon2id + AES-256-GCM", f1_d: 'Уникальный nonce на каждое сохранение и 256-битный DEK через <code>@noble/hashes</code> Argon2id. Шифротекст хранится только в <code>TRUSTED_CONTEXTS</code>.',
-          f2_t: "DEK только в RAM и Passkey", f2_d: 'Вход по мастер-паролю или Passkey (<code>WebAuthn PRF</code> + <code>HKDF-SHA256</code>). Ключи живут только в <code>chrome.storage.session</code> и стираются при блокировке.',
+          f2_t: "DEK только в RAM и Passkey", f2_d: 'Вход по мастер-паролю или Passkey (<code>WebAuthn PRF</code> + <code>HKDF-SHA256</code>). По умолчанию ключи живут только в <code>chrome.storage.session</code> и стираются при блокировке (опциональный режим сохранения сессии отмечается в аудите).',
           f3_t: "Закрытый ShadowRoot", f3_d: 'Поддержка одиночных и 4–8 ячеечных OTP-полей с проверками <code>e.isTrusted</code>, <code>frameId === 0</code>, строгим <code>eTLD+1</code> и защитой смены окна (&lt; 2 с).',
           f4_t: "Привязка к активному аккаунту", f4_d: 'Сопоставляет логин с первого шага через эфемерный ключ <code>HMAC-SHA256</code>, подсвечивая нужный 2FA-код при нескольких аккаунтах.',
           f5_t: "Оффлайн WASM-сканер QR", f5_d: 'Декодирует <code>otpauth://</code> и пакеты Google Auth локально через встроенный <code>zxing_reader.wasm</code>; экспортные QR скрываются через 30 секунд.',
@@ -598,9 +598,9 @@
           mig_eyebrow: "Совместимость", mig_title: "Стандартные протоколы 2FA и оффлайн-импорт", mig_sub: "Перенесите коды с телефона или ПК за секунды — без отправки секретов в облако.",
           p_t: "Поддерживаемые протоколы", p_tag: "По стандартам RFC", p_note: "Настройка периода, ожидание нового окна (< 2 с) и копирование в один клик с автоочисткой.",
           m_t: "Оффлайн-импорт и бэкап", m_tag: "100% локально", m_note: "Все открытые и зашифрованные экспорты расшифровываются прямо в браузере без серверов.",
-          inst_eyebrow: "Установка и проверка · v0.1.1", inst_title: "Chrome, Brave, Edge и Arc (Manifest V3)", inst_sub: "Установите в один клик из Chrome Web Store или проверьте воспроизводимый ZIP с подписью SLSA.",
+          inst_eyebrow: "Установка и проверка · v0.1.2", inst_title: "Chrome, Brave, Edge и Arc (Manifest V3)", inst_sub: "Установите в один клик из Chrome Web Store или проверьте воспроизводимый ZIP с подписью SLSA.",
           cws_tag: "Рекомендуем · В каталоге", cws_t: "Chrome Web Store", cws_d: "Автоматические обновления для Chrome, Brave, Edge и Arc без фоновых host_permissions.",
-          zip_tag: "Воспроизводимая сборка · v0.1.1", zip_t: "ZIP из GitHub Releases", zip_d: "Распакуйте, включите режим разработчика в chrome://extensions, нажмите «Загрузить распакованное» и проверьте SLSA-подпись.",
+          zip_tag: "Воспроизводимая сборка · v0.1.2", zip_t: "ZIP из GitHub Releases", zip_d: "Распакуйте, включите режим разработчика в chrome://extensions, нажмите «Загрузить распакованное» и проверьте SLSA-подпись.",
           slsa_title: "Проверка SLSA Provenance и SHA-256", copy_btn: "Копировать", copied_btn: "Скопировано",
           faq_eyebrow: "Вопросы и ответы", faq_title: "Частые вопросы",
           q1: "Из каких приложений можно перенести 2FA?",
@@ -608,7 +608,7 @@
           q2: "Поддерживаются ли 5-символьные коды Steam Guard и HOTP?",
           a2: "Да — поддерживаются 6–8-значные TOTP, счётчиковые HOTP и 5-символьные коды Steam Guard.",
           q3: "Почему при установке нет host_permissions?",
-          a3: "ZeroLatch использует activeTab и явные разрешения на сайт, поэтому не может читать страницы или внедрять скрипты в фоне.",
+          a3: "ZeroLatch использует activeTab и явные разрешения, поэтому по умолчанию не читает страницы в фоне. Можно включить + Автодетект в 1 клик для сайта, массово одобрить домены из сейфа или включить опциональный автодетект на всех HTTPS-сайтах.",
           q4: "Обязательна ли облачная синхронизация?",
           a4: "Нет. По умолчанию ZeroLatch работает на 100% локально. Опциональный синк через Google Drive appDataFolder использует ваш собственный Google Cloud OAuth Client ID и E2EE-шифрование.",
           footer_built: "Сделал", footer_priv: "Приватность", footer_threat: "Модель угроз", footer_sec: "Безопасность"

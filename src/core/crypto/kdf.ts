@@ -2,7 +2,7 @@ import { argon2id } from '@noble/hashes/argon2.js';
 import { scrypt } from '@noble/hashes/scrypt.js';
 import type { KdfProfileName } from '../types';
 import type { KdfWorkerRequest, KdfWorkerResponse } from './kdf.worker';
-import { utf8ToBytes, wipeBytes } from './bytes';
+import { utf8ToBytes, wipeBytes, withWipedBufferSource } from './bytes';
 
 export interface Argon2idParams {
   m: number;
@@ -145,6 +145,21 @@ async function runInWorkerOrDirect(
   });
 }
 
+export function isValidArgon2Params(params: Argon2idParams): boolean {
+  return (
+    Boolean(params) &&
+    Number.isInteger(params.p) &&
+    params.p >= 1 &&
+    params.p <= 16 &&
+    Number.isInteger(params.t) &&
+    params.t >= 1 &&
+    params.t <= 64 &&
+    Number.isInteger(params.m) &&
+    params.m >= 8 * params.p &&
+    params.m <= MAX_ARGON2_M
+  );
+}
+
 function validateArgon2idInput(
   password: string,
   salt: Uint8Array,
@@ -157,18 +172,7 @@ function validateArgon2idInput(
   if (!(salt instanceof Uint8Array) || salt.byteLength === 0) {
     throw new Error('Argon2id salt must be a non-empty Uint8Array');
   }
-  if (
-    !params ||
-    !Number.isInteger(params.p) ||
-    params.p < 1 ||
-    params.p > 16 ||
-    !Number.isInteger(params.t) ||
-    params.t < 1 ||
-    params.t > 64 ||
-    !Number.isInteger(params.m) ||
-    params.m < 8 * params.p ||
-    params.m > MAX_ARGON2_M
-  ) {
+  if (!isValidArgon2Params(params)) {
     throw new RangeError('Invalid Argon2id parameters');
   }
   if (!Number.isInteger(dkLen) || dkLen < 1 || dkLen > 1024) {
@@ -265,26 +269,6 @@ export async function deriveScrypt(
   }
 }
 
-async function withStrictBuffer<T>(
-  bytes: Uint8Array,
-  fn: (buf: Uint8Array<ArrayBuffer>) => Promise<T>,
-): Promise<T> {
-  if (
-    bytes.buffer instanceof ArrayBuffer &&
-    bytes.byteOffset === 0 &&
-    bytes.byteLength === bytes.buffer.byteLength
-  ) {
-    return fn(bytes as Uint8Array<ArrayBuffer>);
-  }
-  const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
-  copy.set(bytes);
-  try {
-    return await fn(copy);
-  } finally {
-    wipeBytes(copy);
-  }
-}
-
 export async function deriveWebAuthnKek(
   prfOutput: Uint8Array,
   prfSalt: Uint8Array,
@@ -300,13 +284,13 @@ export async function deriveWebAuthnKek(
     throw new Error('WebAuthn HKDF info must be a non-empty string');
   }
 
-  const baseKey = await withStrictBuffer(prfOutput, (prfBuf) =>
+  const baseKey = await withWipedBufferSource(prfOutput, (prfBuf) =>
     globalThis.crypto.subtle.importKey('raw', prfBuf, 'HKDF', false, ['deriveBits']),
   );
 
   const infoBytes = utf8ToBytes(hkdfInfo);
   try {
-    const bits = await withStrictBuffer(prfSalt, (saltBuf) =>
+    const bits = await withWipedBufferSource(prfSalt, (saltBuf) =>
       globalThis.crypto.subtle.deriveBits(
         {
           name: 'HKDF',

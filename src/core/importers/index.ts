@@ -2,9 +2,10 @@ import { wipeBytes } from '../crypto/bytes';
 import {
   VaultCorruptedError,
   VaultWrongPasswordError,
+  isValidEncryptedVaultEnvelopeV2,
   unlockEnvelopeWithPassword,
 } from '../crypto/envelope';
-import type { EncryptedVaultEnvelope, OtpEntryDraft } from '../types';
+import type { OtpEntryDraft } from '../types';
 import { importAegisJson, isEncryptedAegisJson } from './aegis';
 import { importEnteAuth, isEncryptedEnteExport, parseOtpAuthLines } from './ente';
 import { parseGoogleMigrationUri } from './googleMigration';
@@ -51,19 +52,18 @@ export function detectImportFormat(content: string, filename = ''): ImportFormat
     } catch {
       throw new Error('Invalid JSON export file: could not parse JSON');
     }
-    if (
-      obj &&
-      typeof obj === 'object' &&
-      obj.version === 2 &&
-      Array.isArray(obj.slots) &&
-      typeof obj.ciphertextBase64 === 'string'
-    ) {
+    if (isValidEncryptedVaultEnvelopeV2(obj)) {
       return 'zerolatch-envelope';
     }
     if ('header' in obj && 'db' in obj) return 'aegis';
     if ('services' in obj || 'servicesEncrypted' in obj) return 'twofas';
     if ('encryptedData' in obj && 'kdfParams' in obj && 'encryptionNonce' in obj) return 'ente';
-    if ('items' in obj && Array.isArray(obj.items)) return 'bitwarden';
+    if (
+      ('items' in obj && Array.isArray(obj.items)) ||
+      (obj.encrypted === true && ('encKeyValidation_DO_NOT_EDIT' in obj || 'data' in obj))
+    ) {
+      return 'bitwarden';
+    }
     if ('entries' in obj && Array.isArray(obj.entries)) return 'proton';
   }
 
@@ -87,27 +87,20 @@ async function importZeroLatchEnvelope(content: string, password?: string): Prom
     throw new Error('Password required to decrypt ZeroLatch backup envelope');
   }
 
-  let envelope: EncryptedVaultEnvelope;
+  let parsed: unknown;
   try {
-    envelope = JSON.parse(content) as EncryptedVaultEnvelope;
+    parsed = JSON.parse(content);
   } catch {
     throw new Error('Invalid ZeroLatch backup file: could not parse JSON');
   }
 
-  if (
-    !envelope ||
-    typeof envelope !== 'object' ||
-    envelope.version !== 2 ||
-    !Array.isArray(envelope.slots) ||
-    typeof envelope.ciphertextBase64 !== 'string' ||
-    typeof envelope.payloadNonceHex !== 'string'
-  ) {
+  if (!isValidEncryptedVaultEnvelopeV2(parsed)) {
     throw new Error('Invalid ZeroLatch backup envelope structure');
   }
 
   let dek: Uint8Array | null = null;
   try {
-    const unlocked = await unlockEnvelopeWithPassword(envelope, password);
+    const unlocked = await unlockEnvelopeWithPassword(parsed, password);
     dek = unlocked.dek;
     return unlocked.payload.entries
       .filter((entry) => !entry.deletedAt)

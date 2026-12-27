@@ -45,14 +45,14 @@
 | Layer | Implementation | Guarantee |
 |---|---|---|
 | **Vault Encryption** | Argon2id (`@noble/hashes`) + 256-bit DEK (`AES-256-GCM`) | Unique nonce per save; ciphertext stored in `TRUSTED_CONTEXTS` only |
-| **Session & Unlock** | Master password or Passkey (`WebAuthn PRF` + `HKDF-SHA256`) | Unlocked DEK lives only in RAM (`chrome.storage.session`) |
+| **Session & Unlock** | Master password or Passkey (`WebAuthn PRF` + `HKDF-SHA256`) | RAM-only by default (`chrome.storage.session`), configurable auto-lock presets incl. "Until browser closes", optional opt-in stay-unlocked across restarts (flagged in Security Audit) |
 | **Install Permissions** | `storage`, `alarms`, `idle`, `activeTab`, `scripting` | Zero `<all_urls>`, zero install-time `host_permissions` |
 | **DOM & Frame Isolation** | Closed `ShadowRoot`, `e.isTrusted` gate, `frameId === 0` check | Host page JS cannot trigger autofill or inspect Shadow DOM secrets |
 | **Supply Chain & QR** | Local `zxing_reader.wasm` (`use_dynamic_url: true`), zero CDNs | Reproducible ZIP + GitHub Attestations SLSA provenance |
 
 ## Core Capabilities
 
-- **Zero-Scare Autofill & Smart Next-Window Guard** — Detects single inputs and 4–8 box segmented OTP grids (including React 18/19, `input-otp`, and open ShadowRoots) while rejecting CVVs, ZIP codes, and recovery links. Waits cleanly for the next TOTP window when `< 2s` remain, and validates strict `eTLD+1` domain bounds via `tldts`.
+- **Zero-Scare Autofill & Smart Next-Window Guard** — Detects single inputs and 4–8 box segmented OTP grids (including React 18/19, `input-otp`, and open ShadowRoots) while rejecting CVVs, ZIP codes, and recovery links. Supports 1-click `+ Auto-detect` in the popup header, 1-click bulk approval for all vault domains, optional opt-in HTTPS-wide auto-detect, and a clickable site-match autofill badge (`Site ↵`). Waits cleanly for the next TOTP window when `< 2s` remain, and validates strict `eTLD+1` domain bounds via `tldts`.
 - **Account-Aware Login Correlation** — Correlates first-step usernames using an ephemeral `HMAC-SHA256` key in `chrome.storage.session` so pages with multiple 2FA accounts highlight your exact active login.
 - **1-Click QR Enrollment & Encrypted Transfer** — Decodes `otpauth://` / `otpauth-migration://` QR codes locally in WebAssembly on pages you scan, saves to your chosen space, and renders blurred SVG export codes (`uqr`) with a 30-second auto-hide timer.
 - **Offline Multi-Format Migration & Backups** — Imports batches from migration QR codes (`batch_id` assembler), encrypted and plain JSON exports (Aegis `scrypt`, 2FAS `PBKDF2`, Ente `Argon2id + XChaCha20-Poly1305`, Proton, Bitwarden), plus full ZeroLatch `.enc.json` vault backup and restore.
@@ -83,7 +83,7 @@ flowchart LR
 ```
 
 - **0 developer servers, 0 telemetry, 0 remote fonts, 0 third-party CDNs.**
-- All `wasm` and `@fontsource-variable/montserrat` assets are bundled locally inside the extension package (`2.84 MB`).
+- All `wasm` and `@fontsource-variable/montserrat` assets are bundled locally inside the extension package (`2.88 MB`).
 
 ---
 
@@ -121,7 +121,7 @@ ZeroLatch ships without a central OAuth backend so synced encrypted vaults stay 
 - **Where can I install ZeroLatch?**  
   You can install directly from the [Chrome Web Store](https://chromewebstore.google.com/detail/zerolatch/njddnfkmajjlbejdhfeoneegocpegppe), download the verifiable build archive from [GitHub Releases](https://github.com/perlyer/zerolatch/releases/latest), or build locally from source.
 - **Why are there zero install-time `host_permissions`?**  
-  ZeroLatch uses `activeTab` and explicit per-site permissions so it cannot read or inject scripts into websites in the background.
+  ZeroLatch uses `activeTab` and explicit permissions so it never reads websites in the background by default. You can enable auto-detect in 1 click per site (`+ Auto-detect` in the popup header), bulk-approve all vault domains from Settings, or opt in to all-HTTPS auto-detect.
 
 ## Build From Source & Verify Provenance
 

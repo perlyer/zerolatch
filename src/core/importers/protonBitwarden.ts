@@ -1,7 +1,8 @@
-import { parse as parseDomain } from 'tldts';
+import { normalizeDomainEntry } from '../autofill/domainMatcher';
 import { isValidBase32, normalizeBase32 } from '../crypto/base32';
 import { normalizeOtpAlgorithm, parseOtpAuthUri } from '../otp/uri';
-import type { OtpEntryDraft, OtpKind } from '../types';
+import type { OtpEntryDraft } from '../types';
+import { clampOtpDigits, normalizeOtpKind } from './shared';
 
 interface ProtonEntryFields {
   uri?: string;
@@ -40,13 +41,6 @@ interface BitwardenExportFile {
   items?: BitwardenItem[];
 }
 
-function mapKind(raw?: string): OtpKind {
-  const low = (raw ?? 'totp').toLowerCase();
-  if (low === 'hotp') return 'hotp';
-  if (low === 'steam') return 'steam';
-  return 'totp';
-}
-
 function extractDomainsFromBitwardenUris(uris?: Array<{ uri?: string }>): string[] {
   if (!Array.isArray(uris)) return [];
   const domains = new Set<string>();
@@ -59,11 +53,9 @@ function extractDomainsFromBitwardenUris(uris?: Array<{ uri?: string }>): string
       if (url.protocol !== 'http:' && url.protocol !== 'https:') {
         continue;
       }
-      const parsed = parseDomain(url.hostname);
-      if (parsed.domain) {
-        domains.add(parsed.domain);
-      } else if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') {
-        domains.add(url.hostname);
+      const normalized = normalizeDomainEntry(url.hostname);
+      if (normalized) {
+        domains.add(normalized);
       }
     } catch {
       // Ignore non-URL schemes like androidapp://
@@ -110,10 +102,7 @@ export function importProtonAuthenticatorJson(jsonText: string): OtpEntryDraft[]
     const secretBase32 = normalizeBase32(c.secret ?? '');
     if (!isValidBase32(secretBase32) || secretBase32.length < 8) continue;
 
-    const kind = mapKind(c.type);
-    const rawDigits = c.digits ?? (kind === 'steam' ? 5 : 6);
-    const digits: 5 | 6 | 7 | 8 =
-      rawDigits === 5 || rawDigits === 6 || rawDigits === 7 || rawDigits === 8 ? rawDigits : 6;
+    const kind = normalizeOtpKind(c.type);
 
     out.push({
       issuer: c.issuer?.trim() || c.name?.trim() || 'Unknown Service',
@@ -121,7 +110,7 @@ export function importProtonAuthenticatorJson(jsonText: string): OtpEntryDraft[]
       secretBase32,
       kind,
       algorithm: normalizeOtpAlgorithm(c.algorithm),
-      digits: kind === 'steam' ? 5 : digits,
+      digits: clampOtpDigits(c.digits, kind),
       period: c.period && c.period > 0 ? c.period : 30,
       ...(kind === 'hotp' ? { counter: c.counter ?? 0 } : {}),
     });

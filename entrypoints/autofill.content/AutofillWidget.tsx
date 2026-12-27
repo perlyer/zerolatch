@@ -1,7 +1,7 @@
 import { AlertTriangle, Check, KeyRound, Lock, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BRAND } from '../../src/config/brand';
-import { getTranslations } from '../../src/core/i18n';
+import { getTranslations, translateError } from '../../src/core/i18n';
 import { formatOtpCode, getTotpWindowInfo } from '../../src/core/otp/totp';
 import type { AutofillCandidate, LanguagePreference } from '../../src/core/types';
 import { ZeroLatchLogo } from '../../src/ui/components/ZeroLatchLogo';
@@ -185,14 +185,14 @@ export function AutofillWidget({
         dismissTimerRef.current = window.setTimeout(onDismiss, 900);
       } catch (err) {
         if (!mountedRef.current) return;
-        setErrorMessage(err instanceof Error ? err.message : t.common.unknownError);
+        setErrorMessage(translateError(t, err));
       } finally {
         if (mountedRef.current) {
           setFilling(false);
         }
       }
     },
-    [candidates, filling, statusMessage, onSelectCandidate, onDismiss, t.common.unknownError],
+    [candidates, filling, statusMessage, onSelectCandidate, onDismiss, t],
   );
 
   useEffect(() => {
@@ -489,13 +489,7 @@ export function AutofillWidget({
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
-                void onApproveOrigin()
-                  .then(() => {
-                    if (mountedRef.current) {
-                      setApprovedNow(true);
-                    }
-                  })
-                  .catch(() => undefined);
+                void onApproveOrigin().catch(() => undefined);
               }}
               style={{
                 backgroundColor: 'var(--zls-bg, var(--zl-bg))',

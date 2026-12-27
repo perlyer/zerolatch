@@ -12,12 +12,16 @@ const TotpCodeAndRing = memo(function TotpCodeAndRing({
   nextCode,
   period,
   privacyBlur,
+  isCopied,
+  copiedLabel,
   refreshInTemplate,
 }: {
   code: string;
   nextCode: string | undefined;
   period: number;
   privacyBlur: boolean;
+  isCopied: boolean;
+  copiedLabel: string;
   refreshInTemplate: string;
 }) {
   const nowSec = useClockSecond(true);
@@ -34,14 +38,24 @@ const TotpCodeAndRing = memo(function TotpCodeAndRing({
         >
           {formatOtpCode(code)}
         </span>
-        {win.remainingSeconds <= 5 && nextCode && (
+        {isCopied ? (
           <span
-            className={`zl-tabular text-[10px] text-[var(--zl-warning)] transition ${
-              privacyBlur ? 'blur-[3px] group-hover:blur-none' : ''
-            }`}
+            style={{ color: 'var(--zl-success)' }}
+            className="whitespace-nowrap text-[10px] font-semibold"
           >
-            → {formatOtpCode(nextCode)}
+            {copiedLabel}
           </span>
+        ) : (
+          win.remainingSeconds <= 5 &&
+          nextCode && (
+            <span
+              className={`zl-tabular text-[10px] text-[var(--zl-warning)] transition ${
+                privacyBlur ? 'blur-[3px] group-hover:blur-none' : ''
+              }`}
+            >
+              → {formatOtpCode(nextCode)}
+            </span>
+          )
         )}
       </div>
 
@@ -72,6 +86,7 @@ export interface EntryRowProps {
   t: TranslationDict;
   onSelectIndex: (index: number) => void;
   onCopy: (entry: OtpEntry) => void;
+  onAutofill: (entry: OtpEntry) => void;
   onToggleFavorite: (entry: OtpEntry) => void;
   onEdit: (entry: OtpEntry) => void;
   onDelete: (entry: OtpEntry) => void;
@@ -94,6 +109,7 @@ export const EntryRow = memo(function EntryRow({
   t,
   onSelectIndex,
   onCopy,
+  onAutofill,
   onToggleFavorite,
   onEdit,
   onDelete,
@@ -117,14 +133,19 @@ export const EntryRow = memo(function EntryRow({
       onClick={() => onCopy(entry)}
       style={{
         animationDelay: `${Math.min(index, 8) * 20}ms`,
-        ...(isSelected
+        ...(isCopied
           ? {
-              borderColor: 'var(--zl-accent)',
-              boxShadow: '0 0 0 1px var(--zl-accent-glow)',
+              borderColor: 'var(--zl-success-border)',
+              boxShadow: '0 0 0 1px var(--zl-success-bg)',
             }
-          : undefined),
+          : isSelected
+            ? {
+                borderColor: 'var(--zl-accent)',
+                boxShadow: '0 0 0 1px var(--zl-accent-glow)',
+              }
+            : undefined),
       }}
-      className="zl-fade-up group flex cursor-pointer items-center justify-between rounded-[12px] border border-[var(--zl-border)] bg-[var(--zl-surface)] px-3 py-2.5 transition duration-150 hover:bg-[var(--zl-surface-hover)] active:scale-[0.99]"
+      className="zl-fade-up group relative flex cursor-pointer items-center justify-between rounded-[12px] border border-[var(--zl-border)] bg-[var(--zl-surface)] px-3 py-2.5 transition duration-150 hover:bg-[var(--zl-surface-hover)] active:scale-[0.99]"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2.5 pr-2">
         <IssuerMonogram issuer={entry.issuer} size={34} />
@@ -134,16 +155,23 @@ export const EntryRow = memo(function EntryRow({
               {entry.issuer}
             </span>
             {isSiteMatch && (
-              <span
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAutofill(entry);
+                }}
+                title={t.popup.autofillSite}
+                aria-label={t.popup.autofillSite}
                 style={{
                   backgroundColor: 'var(--zl-success-bg)',
                   borderColor: 'var(--zl-success-border)',
                   color: 'var(--zl-success)',
                 }}
-                className="shrink-0 whitespace-nowrap rounded-[6px] border px-1.5 py-0.5 text-[9px] font-semibold"
+                className="shrink-0 whitespace-nowrap rounded-[6px] border px-1.5 py-0.5 text-[9px] font-semibold transition hover:opacity-85 active:scale-95"
               >
-                {t.popup.siteBadge}
-              </span>
+                {t.popup.siteBadge} ↵
+              </button>
             )}
             <button
               type="button"
@@ -178,6 +206,11 @@ export const EntryRow = memo(function EntryRow({
               />
             )}
             <span className="truncate">{entry.accountName}</span>
+            {entry.kind === 'hotp' && (
+              <span className="zl-tabular shrink-0 rounded-[4px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-1 py-0 text-[9px] text-[var(--zl-text-muted)]">
+                #{entry.counter ?? 0}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -189,84 +222,126 @@ export const EntryRow = memo(function EntryRow({
             nextCode={nextCode}
             period={entry.period}
             privacyBlur={privacyBlur}
+            isCopied={isCopied}
+            copiedLabel={t.common.copied}
             refreshInTemplate={t.common.refreshIn}
           />
         ) : (
-          <>
-            <div className="flex flex-col items-end">
-              <span
-                key={code}
-                className={`zl-tabular zl-code-flip whitespace-nowrap text-sm font-bold tracking-wider text-[var(--zl-text)] transition ${
-                  privacyBlur ? 'blur-[5px] group-hover:blur-none' : ''
-                }`}
-              >
-                {formatOtpCode(code)}
-              </span>
-            </div>
-            <button
-              type="button"
-              disabled={isHotpBusy}
-              onClick={(e) => {
-                e.stopPropagation();
-                onNextHotp(entry.id);
-              }}
-              className="rounded-[6px] p-1 text-[var(--zl-text-muted)] transition hover:bg-[var(--zl-bg)] hover:text-[var(--zl-accent)] disabled:opacity-50"
-              title={t.popup.hotpNextCode}
-              aria-label={t.popup.hotpNextCode}
+          <div className="flex flex-col items-end">
+            <span
+              key={code}
+              className={`zl-tabular zl-code-flip whitespace-nowrap text-sm font-bold tracking-wider text-[var(--zl-text)] transition ${
+                privacyBlur ? 'blur-[5px] group-hover:blur-none' : ''
+              }`}
             >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${isHotpBusy ? 'animate-spin' : ''}`}
-                strokeWidth={1.5}
-              />
-            </button>
-          </>
+              {formatOtpCode(code)}
+            </span>
+            {isCopied && (
+              <span
+                style={{ color: 'var(--zl-success)' }}
+                className="whitespace-nowrap text-[10px] font-semibold"
+              >
+                {t.common.copied}
+              </span>
+            )}
+          </div>
         )}
 
-        <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            onClick={() => onEdit(entry)}
-            className="inline-flex rounded-[6px] p-1 text-[var(--zl-text-muted)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 hover:bg-[var(--zl-bg)] hover:text-[var(--zl-text)]"
-            title={t.common.edit}
-            aria-label={t.common.edit}
-          >
-            <Pencil className="h-3.5 w-3.5" strokeWidth={1.5} />
-          </button>
-          <button
-            type="button"
-            onClick={() => onDelete(entry)}
-            className="inline-flex rounded-[6px] p-1 text-[var(--zl-text-muted)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 hover:bg-[var(--zl-danger-bg)] hover:text-[var(--zl-danger)]"
-            title={t.common.delete}
-            aria-label={t.common.delete}
-          >
-            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-          </button>
-          <button
-            type="button"
-            onClick={() => onCopy(entry)}
-            className="rounded-[6px] p-1 text-[var(--zl-text-muted)] hover:bg-[var(--zl-bg)] hover:text-[var(--zl-text)]"
-            title={t.popup.copyCode}
-            aria-label={t.popup.copyCode}
-          >
-            {isCopied ? (
-              <Check
-                className="zl-pop h-3.5 w-3.5"
-                style={{ color: 'var(--zl-success)' }}
-                strokeWidth={1.75}
-              />
-            ) : (
-              <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+        {/* Fixed-width right slot: swaps ONLY Ring/Refresh + Copy + QR with action buttons on hover, keeping OTP digits 100% legible */}
+        <div
+          className={`relative flex h-7 shrink-0 items-center justify-end ${
+            entry.kind === 'hotp' ? 'w-[84px]' : 'w-[64px]'
+          }`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-end gap-1 transition-opacity duration-150 group-focus-within:opacity-0 group-hover:opacity-0">
+            {entry.kind === 'hotp' && (
+              <button
+                type="button"
+                disabled={isHotpBusy}
+                onClick={() => onNextHotp(entry.id)}
+                className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--zl-text-muted)] transition hover:bg-[var(--zl-bg)] hover:text-[var(--zl-accent)] disabled:opacity-50"
+                title={t.popup.hotpNextCode}
+                aria-label={t.popup.hotpNextCode}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isHotpBusy ? 'animate-spin' : ''}`}
+                  strokeWidth={1.5}
+                />
+              </button>
             )}
-          </button>
-          <button
-            type="button"
-            onClick={() => onShowQr(entry)}
-            className="rounded-[6px] p-1 text-[var(--zl-text-muted)] hover:bg-[var(--zl-bg)] hover:text-[var(--zl-accent)]"
-            title={t.popup.showQr}
-            aria-label={t.popup.showQr}
-          >
-            <QrCode className="h-3.5 w-3.5" strokeWidth={1.5} />
-          </button>
+            <button
+              type="button"
+              onClick={() => onCopy(entry)}
+              className="rounded-[6px] p-1 text-[var(--zl-text-muted)] hover:bg-[var(--zl-bg)] hover:text-[var(--zl-text)]"
+              title={t.popup.copyCode}
+              aria-label={t.popup.copyCode}
+            >
+              {isCopied ? (
+                <Check
+                  className="zl-pop h-3.5 w-3.5"
+                  style={{ color: 'var(--zl-success)' }}
+                  strokeWidth={1.75}
+                />
+              ) : (
+                <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => onShowQr(entry)}
+              className="rounded-[6px] p-1 text-[var(--zl-text-muted)] hover:bg-[var(--zl-bg)] hover:text-[var(--zl-accent)]"
+              title={t.popup.showQr}
+              aria-label={t.popup.showQr}
+            >
+              <QrCode className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+          </div>
+
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-end gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+            {entry.kind === 'hotp' && (
+              <button
+                type="button"
+                disabled={isHotpBusy}
+                onClick={() => onNextHotp(entry.id)}
+                className="inline-flex rounded-[6px] p-[3px] text-[var(--zl-text-muted)] hover:bg-[var(--zl-bg)] hover:text-[var(--zl-accent)] disabled:opacity-50"
+                title={t.popup.hotpNextCode}
+                aria-label={t.popup.hotpNextCode}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isHotpBusy ? 'animate-spin' : ''}`}
+                  strokeWidth={1.5}
+                />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onEdit(entry)}
+              className="inline-flex rounded-[6px] p-[3px] text-[var(--zl-text-muted)] hover:bg-[var(--zl-bg)] hover:text-[var(--zl-text)]"
+              title={t.common.edit}
+              aria-label={t.common.edit}
+            >
+              <Pencil className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(entry)}
+              className="inline-flex rounded-[6px] p-[3px] text-[var(--zl-text-muted)] hover:bg-[var(--zl-danger-bg)] hover:text-[var(--zl-danger)]"
+              title={t.common.delete}
+              aria-label={t.common.delete}
+            >
+              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+            <button
+              type="button"
+              onClick={() => onShowQr(entry)}
+              className="inline-flex rounded-[6px] p-[3px] text-[var(--zl-text-muted)] hover:bg-[var(--zl-bg)] hover:text-[var(--zl-accent)]"
+              title={t.popup.showQr}
+              aria-label={t.popup.showQr}
+            >
+              <QrCode className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+          </div>
         </div>
       </div>
     </div>

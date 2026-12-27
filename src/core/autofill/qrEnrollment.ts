@@ -34,6 +34,15 @@ const MANUAL_SECRET_CUE_RE =
 const QR_2FA_CUE_RE =
   /(qr\s*code|2fa|mfa|totp|two[-_\s]?factor|authenticator|scan\s*(?:the|this)?\s*(?:qr|code)|setup\s*key|secret\s*key|двухфактор|аутентификатор|отсканируйте|qr[-\s]?код)/i;
 const BASE32_TOKEN_RE = /\b([A-Z2-7]{4}(?:[\s-]?[A-Z2-7]{4}){3,}[A-Z2-7=]*)\b/gi;
+const BASE32_CUE_TEST_RE = /\b[A-Z2-7]{4}(?:[\s-]?[A-Z2-7]{4}){3,}[A-Z2-7=]*\b/i;
+
+export function hasQrOrSecretMutationCue(text: string): boolean {
+  return (
+    MANUAL_SECRET_CUE_RE.test(text) ||
+    QR_2FA_CUE_RE.test(text) ||
+    BASE32_CUE_TEST_RE.test(text)
+  );
+}
 
 function isSquareQrDimension(rect: DOMRect): boolean {
   if (rect.width < 80 || rect.width > 760 || rect.height < 80 || rect.height > 760) {
@@ -382,14 +391,16 @@ export async function scanPageForQrEnrollment(
       try {
         const { decodeQrFromImageSource, decodeQrFromImgElement } = await loadQrScanner();
         let decoded: string[] = [];
+        let primaryThrew = false;
         try {
           decoded = await decodeQrFromImageSource(img);
         } catch {
+          primaryThrew = true;
           decoded = [];
         }
         let uri = decoded.find((v) => v.toLowerCase().startsWith('otpauth://'));
         if (!uri) {
-          if (rawSrcLower.startsWith('data:') || /\.svg(?:$|\?)/i.test(rawSrcLower)) {
+          if (primaryThrew || rawSrcLower.startsWith('data:') || /\.svg(?:$|\?)/i.test(rawSrcLower)) {
             decoded = await decodeQrFromImgElement(img);
             uri = decoded.find((v) => v.toLowerCase().startsWith('otpauth://'));
           }

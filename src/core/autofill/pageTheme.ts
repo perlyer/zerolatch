@@ -144,5 +144,3 @@ export function detectPageTheme(
 
   return 'light';
 }
-
-export const detectPageColorScheme = detectPageTheme;

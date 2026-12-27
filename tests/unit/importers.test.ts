@@ -117,7 +117,8 @@ describe('Google Authenticator otpauth-migration:// decoder & batch assembler', 
     assembler.addUri(uri2);
     const s3 = assembler.addUri(uri3);
     expect(s3.isComplete).toBe(true);
-    expect(s3.progressLabel).toBe('Отсканировано 3 из 3 QR-кодов');
+    expect(s3.scannedCount).toBe(3);
+    expect(s3.batchSize).toBe(3);
 
     const assembled = assembler.getAllEntries();
     expect(assembled).toHaveLength(3);
@@ -613,5 +614,15 @@ describe('Aegis, 2FAS, Ente, Proton & Bitwarden importers', () => {
     expect(() => parseGoogleMigrationUri('otpauth-migration://offline?data=%ZZ')).toThrow(
       /percent-encoding/i,
     );
+
+    // Password-protected Bitwarden export (no items array)
+    const encryptedBw = JSON.stringify({
+      encrypted: true,
+      passwordProtected: true,
+      encKeyValidation_DO_NOT_EDIT: 'test',
+      data: 'encrypted-blob',
+    });
+    expect(detectImportFormat(encryptedBw)).toBe('bitwarden');
+    await expect(importFromContent(encryptedBw)).rejects.toThrow(/Encrypted Bitwarden JSON/i);
   });
 });

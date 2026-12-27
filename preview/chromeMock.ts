@@ -161,8 +161,9 @@ const state: {
     entries: structuredClone(INITIAL_ENTRIES),
   },
   settings: {
-    autoLockMinutes: 15,
-    lockOnOsIdle: true,
+    autoLockMinutes: 60,
+    lockOnOsIdle: false,
+    keepUnlockedAcrossRestarts: false,
     clipboardClearSeconds: 30,
     kdfProfile: 'standard',
     theme: 'light',
@@ -170,7 +171,7 @@ const state: {
     privacyBlur: false,
     googleOAuthClientId: '',
     approvedOrigins: ['https://github.com', 'https://dash.cloudflare.com'],
-    keepassxcEnabled: false,
+    autoDetectAllSites: false,
   },
 };
 
@@ -357,6 +358,82 @@ async function handleMessage(msg: ExtensionToBgMessage): Promise<unknown> {
         (o) => o !== msg.origin,
       );
       return { approvedOrigins: state.settings.approvedOrigins };
+
+    case 'IMPORT_DRAFTS': {
+      const added: OtpEntry[] = msg.drafts.map((d) => ({
+        id: crypto.randomUUID(),
+        spaceId: msg.targetSpaceId,
+        issuer: d.issuer,
+        accountName: d.accountName,
+        secretBase32: d.secretBase32,
+        kind: d.kind,
+        algorithm: d.algorithm,
+        digits: d.digits,
+        period: d.period,
+        ...(d.kind === 'hotp' ? { counter: d.counter ?? 0 } : {}),
+        allowedDomains: d.allowedDomains ?? [],
+        tags: d.tags ?? [],
+        favorite: Boolean(d.favorite),
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }));
+      state.payload.entries.push(...added);
+      return { addedCount: added.length, enrichedCount: 0, skippedCount: 0 };
+    }
+
+    case 'EXPORT_ENCRYPTED_ENVELOPE':
+      return {
+        version: 2,
+        slots: [
+          {
+            slotId: 'slot-pwd-preview',
+            type: 'argon2id-password',
+            kdfParams: { m: 65536, t: 3, p: 1, saltHex: '00'.repeat(16) },
+            wrappedDekHex: '00'.repeat(48),
+            nonceHex: '00'.repeat(12),
+          },
+        ],
+        payloadNonceHex: '00'.repeat(12),
+        ciphertextBase64: 'cHJldmlldw==',
+        updatedAt: Date.now(),
+      };
+
+    case 'CHANGE_MASTER_PASSWORD':
+    case 'REMOVE_KEY_SLOT':
+      return { slots: [] };
+
+    case 'DISCONNECT_GOOGLE_DRIVE_SPACE':
+      state.payload.spaces = state.payload.spaces.map((s) =>
+        s.id === msg.spaceId ? { ...s, syncProvider: undefined, updatedAt: Date.now() } : s,
+      );
+      return { ok: true };
+
+    case 'AUTOFILL_ACTIVE_TAB_ENTRY': {
+      const entry = state.payload.entries.find((e) => e.id === msg.entryId);
+      if (!entry) throw new Error('Entry not found');
+      const res = await generateTotpWithGuard(entry.secretBase32, entry);
+      return { filled: true, code: res.code };
+    }
+
+    case 'REGISTER_ORIGIN_SCRIPTS_BULK': {
+      const existing = new Set(state.settings.approvedOrigins);
+      let addedCount = 0;
+      for (const origin of msg.origins) {
+        if (!existing.has(origin)) {
+          existing.add(origin);
+          addedCount++;
+        }
+      }
+      state.settings.approvedOrigins = Array.from(existing);
+      return { approvedOrigins: state.settings.approvedOrigins, addedCount };
+    }
+
+    case 'SET_AUTO_DETECT_ALL_SITES':
+      state.settings.autoDetectAllSites = Boolean(msg.enabled);
+      return {
+        autoDetectAllSites: state.settings.autoDetectAllSites,
+        approvedOrigins: state.settings.approvedOrigins,
+      };
 
     case 'TRIGGER_ACTIVE_TAB_SCAN':
     case 'SYNC_ACTION_ICON':

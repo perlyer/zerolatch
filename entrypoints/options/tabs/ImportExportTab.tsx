@@ -1,8 +1,11 @@
-import { Camera, CheckCircle2, Download, FileUp, QrCode, Upload } from 'lucide-react';
+import { Camera, CheckCircle2, Download, FileUp, QrCode, Upload, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { unlockEnvelopeWithPassword } from '../../../src/core/crypto/envelope';
 import { translateError } from '../../../src/core/i18n';
-import { importFromContent } from '../../../src/core/importers';
+import {
+  detectImportFormat,
+  importFromContent,
+  requiresDecryptionPassword,
+} from '../../../src/core/importers';
 import { GoogleMigrationBatchAssembler } from '../../../src/core/importers/googleMigration';
 import type { VaultSnapshotResponse } from '../../../src/core/messaging/protocol';
 import {
@@ -17,26 +20,6 @@ import { InfoTooltip } from '../../../src/ui/components/InfoTooltip';
 import { Select } from '../../../src/ui/components/Select';
 import { useToast } from '../../../src/ui/components/Toast';
 import { useI18n } from '../../../src/ui/useI18n';
-
-function parseVaultEnvelopeV2(text: string): EncryptedVaultEnvelope | null {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith('{')) return null;
-  try {
-    const parsed = JSON.parse(trimmed) as Partial<EncryptedVaultEnvelope>;
-    if (
-      parsed &&
-      parsed.version === 2 &&
-      Array.isArray(parsed.slots) &&
-      typeof parsed.payloadNonceHex === 'string' &&
-      typeof parsed.ciphertextBase64 === 'string'
-    ) {
-      return parsed as EncryptedVaultEnvelope;
-    }
-  } catch {
-    // Not a valid JSON envelope
-  }
-  return null;
-}
 
 export function ImportExportTab({
   snapshot,
@@ -64,13 +47,12 @@ export function ImportExportTab({
   const [busy, setBusy] = useState(false);
 
   const batchAssemblerRef = useRef(new GoogleMigrationBatchAssembler());
+  const standaloneQrDraftsRef = useRef<OtpEntryDraft[]>([]);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimerRef = useRef<number | null>(null);
   const scanningFrameRef = useRef(false);
   const revokeTimersRef = useRef<number[]>([]);
-  const previewRef = useRef<DeduplicationSummary | null>(preview);
-  previewRef.current = preview;
 
   useEffect(() => {
     if (activeSpaces.length > 0 && !activeSpaces.some((s) => s.id === targetSpaceId)) {
@@ -112,11 +94,20 @@ export function ImportExportTab({
   const updatePreviewFromDrafts = useCallback(
     (drafts: OtpEntryDraft[]) => {
       const nextPreview = previewDeduplication(snapshot.payload.entries, drafts);
-      previewRef.current = nextPreview;
       setPreview(nextPreview);
     },
     [snapshot.payload.entries],
   );
+
+  const resetPreview = useCallback(() => {
+    batchAssemblerRef.current.reset();
+    standaloneQrDraftsRef.current = [];
+    setBatchProgress(null);
+    setPreview(null);
+    setPendingFileContent(null);
+    setFilePassword('');
+    setRawText('');
+  }, []);
 
   const handleQrStrings = useCallback(
     (values: string[]) => {
@@ -125,13 +116,17 @@ export function ImportExportTab({
         if (val.toLowerCase().startsWith('otpauth-migration://')) {
           const res = batchAssemblerRef.current.addUri(val);
           setBatchProgress({ scanned: res.scannedCount, total: res.batchSize });
-          updatePreviewFromDrafts(batchAssemblerRef.current.getAllEntries());
         } else if (val.toLowerCase().startsWith('otpauth://')) {
           sawStandardOtpAuth = true;
-          const draft = parseOtpAuthUri(val);
-          const existingDrafts = previewRef.current?.items.map((i) => i.draft) ?? [];
-          updatePreviewFromDrafts([...existingDrafts, draft]);
+          standaloneQrDraftsRef.current.push(parseOtpAuthUri(val));
         }
+      }
+      const combined = [
+        ...batchAssemblerRef.current.getAllEntries(),
+        ...standaloneQrDraftsRef.current,
+      ];
+      if (combined.length > 0) {
+        updatePreviewFromDrafts(combined);
       }
       return {
         sawStandardOtpAuth,
@@ -206,50 +201,51 @@ export function ImportExportTab({
     filename: string,
     password: string,
   ): Promise<boolean> => {
-    const envelope = parseVaultEnvelopeV2(text);
-    if (envelope) {
-      if (!password) {
-        pushToast('warning', t.options.filePasswordPlaceholder);
-        return false;
-      }
-      const unlocked = await unlockEnvelopeWithPassword(envelope, password);
-      const drafts: OtpEntryDraft[] = unlocked.payload.entries
-        .filter((e) => !e.deletedAt)
-        .map((e) => ({
-          issuer: e.issuer,
-          accountName: e.accountName,
-          secretBase32: e.secretBase32,
-          kind: e.kind,
-          algorithm: e.algorithm,
-          digits: e.digits,
-          period: e.period,
-          ...(e.kind === 'hotp' && e.counter !== undefined ? { counter: e.counter } : {}),
-          allowedDomains: e.allowedDomains,
-          tags: e.tags,
-          favorite: e.favorite,
-        }));
-      updatePreviewFromDrafts(drafts);
-      pushToast('success', `${t.options.restoreBackupPreview}: ${drafts.length}`);
-      return true;
+    const format = detectImportFormat(text, filename);
+    const needsPwd = requiresDecryptionPassword(text, format);
+    if (needsPwd && !password) {
+      setPendingFileContent({ text, name: filename });
+      pushToast('warning', t.options.filePasswordPlaceholder);
+      return false;
     }
 
     const res = await importFromContent(text, {
+      format,
       filename,
       password: password || undefined,
     });
+    batchAssemblerRef.current.reset();
+    standaloneQrDraftsRef.current = [];
+    setBatchProgress(null);
+    setPendingFileContent(null);
     updatePreviewFromDrafts(res.entries);
-    pushToast('success', `${res.format}: ${res.entries.length}`);
+    pushToast(
+      'success',
+      format === 'zerolatch-envelope'
+        ? `${t.options.restoreBackupPreview}: ${res.entries.length}`
+        : `${res.format}: ${res.entries.length}`,
+    );
     return true;
   };
 
   const handleFileUpload = async (file: File | undefined) => {
     if (!file || busy) return;
     setBusy(true);
+    let text = '';
     try {
-      const text = await file.text();
-      setPendingFileContent({ text, name: file.name });
+      text = await file.text();
       await tryDecryptOrImportContent(text, file.name, filePassword);
     } catch (err) {
+      try {
+        const format = text ? detectImportFormat(text, file.name) : null;
+        if (format && requiresDecryptionPassword(text, format)) {
+          setPendingFileContent({ text, name: file.name });
+        } else {
+          setPendingFileContent(null);
+        }
+      } catch {
+        setPendingFileContent(null);
+      }
       pushToast('warning', translateError(t, err));
     } finally {
       setBusy(false);
@@ -266,11 +262,15 @@ export function ImportExportTab({
         filePassword,
       );
     } catch (err) {
-      if (parseVaultEnvelopeV2(pendingFileContent.text)) {
-        pushToast('error', t.auth.restoreWrongPassword);
-      } else {
-        pushToast('error', translateError(t, err));
+      try {
+        if (detectImportFormat(pendingFileContent.text, pendingFileContent.name) === 'zerolatch-envelope') {
+          pushToast('error', t.auth.restoreWrongPassword);
+          return;
+        }
+      } catch {
+        // Fall through to generic translated error
       }
+      pushToast('error', translateError(t, err));
     } finally {
       setBusy(false);
     }
@@ -327,19 +327,23 @@ export function ImportExportTab({
         res && typeof res === 'object' && typeof res.addedCount === 'number'
           ? res.addedCount
           : preview.newCount;
+      const enriched =
+        res && typeof res === 'object' && typeof res.enrichedCount === 'number'
+          ? res.enrichedCount
+          : 0;
       const skipped =
         res && typeof res === 'object' && typeof res.skippedCount === 'number'
           ? res.skippedCount
           : preview.duplicateCount;
 
-      batchAssemblerRef.current.reset();
-      setBatchProgress(null);
-      previewRef.current = null;
-      setPreview(null);
-      setPendingFileContent(null);
-      setFilePassword('');
-      setRawText('');
-      pushToast('success', `+${added} / ${skipped}`);
+      resetPreview();
+      pushToast(
+        'success',
+        t.options.importResultToast
+          .replace('{added}', String(added))
+          .replace('{enriched}', String(enriched))
+          .replace('{skipped}', String(skipped)),
+      );
       await onRefresh();
     } catch (err) {
       pushToast('error', translateError(t, err));
@@ -561,7 +565,7 @@ export function ImportExportTab({
               </label>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Select
                 value={targetSpaceId}
                 onChange={(e) => setTargetSpaceId(e.target.value)}
@@ -573,6 +577,15 @@ export function ImportExportTab({
                   </option>
                 ))}
               </Select>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={resetPreview}
+                className="inline-flex items-center gap-1 rounded-[8px] border border-[var(--zl-border)] bg-[var(--zl-bg)] px-2.5 py-2 text-xs font-medium text-[var(--zl-text-muted)] hover:bg-[var(--zl-surface-hover)] hover:text-[var(--zl-text)] disabled:opacity-60"
+              >
+                <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+                {t.common.clear}
+              </button>
               <button
                 type="button"
                 disabled={busy}

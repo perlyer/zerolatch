@@ -78,6 +78,14 @@ export function ToastProvider({
     (tone: ToastTone, message: string) => {
       const id = crypto.randomUUID();
       setItems((prev) => {
+        const dupes = prev.filter((item) => item.tone === tone && item.message === message);
+        for (const dup of dupes) {
+          const dupTimer = timersRef.current.get(dup.id);
+          if (dupTimer !== undefined) {
+            window.clearTimeout(dupTimer);
+            timersRef.current.delete(dup.id);
+          }
+        }
         const filtered = prev.filter((item) => !(item.tone === tone && item.message === message));
         const evicted = filtered.slice(0, Math.max(0, filtered.length - 3));
         for (const old of evicted) {

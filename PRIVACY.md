@@ -16,13 +16,13 @@ While the vault is unlocked, `chrome.storage.session` (RAM-only, `TRUSTED_CONTEX
 - An ephemeral **HMAC-SHA256** key and short-lived, salted HMAC digests of login identifiers used solely to rank matching accounts on two-step sign-in pages (cleared automatically after 120 seconds or tab close);
 - Short-lived OAuth access tokens (if you enable Google Drive sync) and pending unlock tab state.
 
-All session data in `chrome.storage.session` is purged when you lock the vault, when the auto-lock timer expires, when the OS locks (if enabled), or when the browser closes.
+All session data in `chrome.storage.session` is purged when you lock the vault, when the auto-lock timer expires, when the OS locks (if enabled), or when the browser closes. If you explicitly opt in to **Stay unlocked across browser restarts** in **Settings → Security** (disabled by default), the unwrapped DEK is kept in `chrome.storage.local` (`TRUSTED_CONTEXTS`) until you lock the vault.
 
 ## 3. Optional Per-Origin Content Scripts
 
 - ZeroLatch requests **no install-time host permissions** (`<all_urls>` and `host_permissions` are never used).
 - On-demand QR scanning and autofill run via `activeTab` + `scripting` only when you invoke ZeroLatch.
-- Automatic OTP field detection on a specific website runs only after you explicitly grant optional per-origin permission (`https://<origin>/*`), which you can revoke at any time in **Settings → Security** or Chrome's extension permissions.
+- Automatic OTP field detection on a specific website runs only after you explicitly grant optional per-origin permission (`https://<origin>/*`), bulk-approve your vault domains, or opt in to **Auto-detect on all HTTPS sites** — all revocable at any time in **Settings → Security** or Chrome's extension permissions.
 - Content scripts never receive raw `secretBase32` keys, vault ciphertext, or entries from other domains, and UI elements render inside a closed `ShadowRoot`.
 
 ## 4. Optional Google Drive Sync
